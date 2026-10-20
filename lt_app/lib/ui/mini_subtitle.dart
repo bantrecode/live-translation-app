@@ -1,11 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../core/engine.dart';
 import '../core/services.dart';
+import 'subtitle_style.dart';
 
 /// Compact always-on-top window with the latest Vietnamese lines, to sit over Zoom.
-/// Drag to move; the window is resizable.
+/// Colours, size, opacity and line count come from Settings (Cài đặt → Phụ đề nổi).
 class MiniSubtitle extends StatefulWidget {
   const MiniSubtitle({super.key, required this.engine, required this.settings, required this.onExit});
   final Engine engine;
@@ -16,60 +19,103 @@ class MiniSubtitle extends StatefulWidget {
 }
 
 class _MiniSubtitleState extends State<MiniSubtitle> {
-  late var _font = widget.settings.fontSize + 4;
+  Settings get s => widget.settings;
 
   @override
   void initState() {
     super.initState();
     widget.engine.addListener(_rebuild);
+    s.addListener(_onSettings);
   }
 
   void _rebuild() {
     if (mounted) setState(() {});
   }
 
+  void _onSettings() {
+    if (Platform.isWindows) windowManager.setOpacity(s.subOpacity);
+    _rebuild();
+  }
+
   @override
   void dispose() {
     widget.engine.removeListener(_rebuild);
+    s.removeListener(_onSettings);
     super.dispose();
   }
+
+  void _nextPreset() {
+    final i = subtitlePresets.indexWhere((p) => p.text == s.subTextColor && p.bg == s.subBgColor);
+    final p = subtitlePresets[(i + 1) % subtitlePresets.length];
+    s.set('subTextColor', p.text);
+    s.set('subBgColor', p.bg);
+  }
+
+  void _resize(double d) => s.set('subFont', (s.subFont + d).clamp(16.0, 64.0));
 
   @override
   Widget build(BuildContext context) {
     final e = widget.engine;
     final running = e.state == EngineState.running;
-    final last = e.lines.reversed.take(3).toList().reversed.toList();
-    final text = last.isEmpty
-        ? (running ? 'Đang nghe...' : 'Bấm ▶ để bắt đầu')
-        : last.map((l) {
-            if (l.source == 'mic') return 'Tôi: ${l.original}';
-            return l.translated ?? '...';
-          }).join('\n');
+    final fg = Color(s.subTextColor);
+    final dim = fg.withValues(alpha: 0.6);
+    final weight = s.subBold ? FontWeight.w600 : FontWeight.w400;
+    final last = e.lines.length <= s.subLines ? e.lines : e.lines.sublist(e.lines.length - s.subLines);
+
+    final children = <Widget>[];
+    for (final l in last) {
+      if (l.source == 'mic') {
+        children.add(Text('Tôi: ${l.original}', style: TextStyle(color: dim, fontSize: s.subFont * 0.85, fontWeight: weight, height: 1.3)));
+        continue;
+      }
+      final translated = l.translated;
+      children.add(Text(
+        translated ?? l.original, // show the English straight away while the translation is on its way
+        style: TextStyle(
+          color: translated == null ? dim : fg,
+          fontSize: s.subFont,
+          fontWeight: weight,
+          fontStyle: translated == null ? FontStyle.italic : FontStyle.normal,
+          height: 1.3,
+        ),
+      ));
+      if (s.subShowEnglish && translated != null) {
+        children.add(Text(l.original, style: TextStyle(color: dim, fontSize: s.subFont * 0.6, height: 1.25)));
+      }
+    }
+    if (children.isEmpty) {
+      children.add(Text(running ? 'Đang nghe...' : 'Bấm ▶ để bắt đầu',
+          style: TextStyle(color: dim, fontSize: s.subFont, fontWeight: weight)));
+    }
+
     Widget btn(IconData i, String tip, VoidCallback f) =>
-        IconButton(color: Colors.white70, tooltip: tip, icon: Icon(i, size: 22), onPressed: f, visualDensity: VisualDensity.compact);
+        IconButton(color: dim, tooltip: tip, icon: Icon(i, size: 20), onPressed: f, visualDensity: VisualDensity.compact);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF111111),
+      backgroundColor: Color(s.subBgColor),
       body: DragToMoveArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 8, 6, 8),
           child: Row(children: [
             Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(text,
-                    maxLines: 5,
-                    overflow: TextOverflow.fade,
-                    style: TextStyle(color: Colors.white, fontSize: _font, height: 1.3, fontWeight: FontWeight.w500)),
+              child: ClipRect(
+                child: Align(
+                  alignment: Alignment.bottomLeft,
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: children),
+                ),
               ),
             ),
             Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              btn(running ? Icons.stop_circle_outlined : Icons.play_circle_outline, running ? 'Dừng' : 'Bắt đầu', () {
-                running ? e.stop() : e.start(lectureMode: widget.settings.lectureMode);
-              }),
               Row(mainAxisSize: MainAxisSize.min, children: [
-                btn(Icons.text_decrease, 'Giảm cỡ chữ', () => setState(() => _font = (_font - 2).clamp(14, 48))),
-                btn(Icons.text_increase, 'Tăng cỡ chữ', () => setState(() => _font = (_font + 2).clamp(14, 48))),
+                btn(running ? Icons.stop_circle_outlined : Icons.play_circle_outline, running ? 'Dừng' : 'Bắt đầu', () {
+                  running ? e.stop() : e.start(lectureMode: s.lectureMode);
+                }),
+                if (running) btn(e.paused ? Icons.play_arrow : Icons.pause, e.paused ? 'Tiếp tục' : 'Tạm dừng', e.togglePause),
+              ]),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                btn(Icons.palette_outlined, 'Đổi màu (bộ màu kế tiếp)', _nextPreset),
+                btn(Icons.text_decrease, 'Giảm cỡ chữ', () => _resize(-2)),
+                btn(Icons.text_increase, 'Tăng cỡ chữ', () => _resize(2)),
                 btn(Icons.open_in_full, 'Mở cửa sổ chính', widget.onExit),
               ]),
             ]),

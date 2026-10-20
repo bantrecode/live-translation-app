@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/ai_router.dart';
 import '../core/engine.dart';
+import '../core/export.dart';
 import '../core/services.dart';
 
 /// Saved transcripts, with AI summary kept next to each file as `<name>.summary.md`.
@@ -62,14 +64,32 @@ class _RecordsPageState extends State<RecordsPage> {
     final f = _selected!;
     setState(() => _busy = true);
     try {
-      final s = await summarize(widget.settings, _transcript);
-      await _summaryFile(f).writeAsString(s);
-      if (mounted && _selected?.path == f.path) setState(() => _summary = s);
+      final r = await summarizeRouted(widget.settings, widget.engine.localAi, _transcript,
+          online: widget.engine.network.online.value);
+      final text = '${r.value}\n\n— Tóm tắt bởi: ${r.by}';
+      await _summaryFile(f).writeAsString(text);
+      if (mounted && _selected?.path == f.path) setState(() => _summary = text);
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Writes `<record>.md` or `<record>.srt` next to the transcript.
+  Future<void> _export(String kind) async {
+    final f = _selected!;
+    final entries = parseTranscript(_transcript);
+    if (entries.isEmpty) return;
+    final base = f.path.substring(0, f.path.length - 4); // strip .txt
+    final summary = _summary.replaceAll(RegExp(r'\n+— Tóm tắt bởi: .*$'), '');
+    final out = File(kind == 'md' ? '$base.md' : '$base.srt');
+    await out.writeAsString(kind == 'md' ? toMarkdown(entries, title: _title(f), summary: summary) : toSrt(entries));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Đã xuất: ${out.path}'),
+      action: SnackBarAction(label: 'Mở thư mục', onPressed: () => Process.run('explorer', ['/select,', out.path.replaceAll('/', '\\')])),
+    ));
   }
 
   Future<void> _delete() async {
@@ -132,6 +152,15 @@ class _RecordsPageState extends State<RecordsPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text(_title(_selected!), style: Theme.of(context).textTheme.titleLarge)),
+          PopupMenuButton<String>(
+            tooltip: 'Xuất file',
+            icon: const Icon(Icons.ios_share),
+            onSelected: _export,
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'md', child: Text('Markdown (.md) — tóm tắt + nội dung')),
+              PopupMenuItem(value: 'srt', child: Text('Phụ đề SRT (.srt) — tiếng Việt')),
+            ],
+          ),
           IconButton(tooltip: 'Mở thư mục', icon: const Icon(Icons.folder_open), onPressed: () => Process.run('explorer', [_selected!.parent.path.replaceAll('/', '\\')])),
           IconButton(tooltip: 'Sao chép bản ghi', icon: const Icon(Icons.copy), onPressed: () => Clipboard.setData(ClipboardData(text: _transcript))),
           IconButton(tooltip: 'Xoá', icon: const Icon(Icons.delete_outline), onPressed: _delete),

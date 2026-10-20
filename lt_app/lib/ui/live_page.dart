@@ -141,11 +141,34 @@ class _LivePageState extends State<LivePage> {
               ButtonSegment(value: false, icon: Icon(Icons.groups_outlined), label: Text('Họp')),
             ],
             selected: {_lecture},
-            onSelectionChanged: (running || loading) ? null : (s) => setState(() => _lecture = s.first),
+            onSelectionChanged: (running || loading)
+                ? null
+                : (s) {
+                    setState(() => _lecture = s.first);
+                    widget.settings.set('lectureMode', s.first); // the floating window starts with the same mode
+                  },
           ),
           Tooltip(
             message: _lecture ? 'Chỉ nghe âm thanh Zoom/Teams' : 'Nghe Zoom/Teams và micro của bạn',
             child: Icon(Icons.info_outline, size: 18, color: cs.outline),
+          ),
+          ValueListenableBuilder<bool>(
+            valueListenable: e.network.online,
+            builder: (_, online, _) {
+              final offline = widget.settings.offlineMode || !online;
+              return Tooltip(
+                message: widget.settings.offlineMode
+                    ? 'Chế độ offline: chỉ dùng mô hình trên máy'
+                    : online
+                        ? 'Có mạng: dịch bằng Google, tinh chỉnh bằng Gemini'
+                        : 'Không có mạng: tự dùng mô hình trên máy (dịch envit5, AI tóm tắt)',
+                child: Chip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: Icon(offline ? Icons.cloud_off : Icons.cloud_done_outlined, size: 16),
+                  label: Text(offline ? 'Offline' : 'Trực tuyến'),
+                ),
+              );
+            },
           ),
           if (running)
             Container(
@@ -224,13 +247,29 @@ class _LivePageState extends State<LivePage> {
       child: Row(children: [
         Expanded(
           child: Text(
-            loading || !running ? e.status : 'Nhận diện ~${e.lastRecognitionSeconds.toStringAsFixed(1)} giây/câu · ${e.lines.length} câu',
+            loading || !running
+                ? e.status
+                : e.paused
+                    ? 'Đã tạm dừng'
+                    : 'Nhận diện ~${e.lastRecognitionSeconds.toStringAsFixed(1)} giây/câu · ${e.lines.length} câu · '
+                        'dịch: ${e.translateEngine == 'local' ? 'offline (envit5)' : 'Google'}'
+                        '${e.refineNote.isEmpty ? '' : ' · ${e.refineNote}'}',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.outline),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
         ),
         const SizedBox(width: 12),
+        if (running) ...[
+          _Meters(engine: e, showMic: !_lecture),
+          const SizedBox(width: 12),
+          IconButton.outlined(
+            tooltip: e.paused ? 'Tiếp tục' : 'Tạm dừng',
+            icon: Icon(e.paused ? Icons.play_arrow : Icons.pause),
+            onPressed: e.togglePause,
+          ),
+          const SizedBox(width: 8),
+        ],
         SizedBox(
           height: 52,
           child: FilledButton.icon(
@@ -242,6 +281,36 @@ class _LivePageState extends State<LivePage> {
         ),
       ]),
     );
+  }
+}
+
+/// Two tiny level bars so the user can see that system audio (and the mic) are actually being heard.
+class _Meters extends StatelessWidget {
+  const _Meters({required this.engine, required this.showMic});
+  final Engine engine;
+  final bool showMic;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget bar(String label, ValueNotifier<double> level, Color color) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(label, style: const TextStyle(fontSize: 11)),
+          const SizedBox(width: 4),
+          ValueListenableBuilder<double>(
+            valueListenable: level,
+            builder: (_, v, _) => ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: SizedBox(
+                width: 56,
+                height: 6,
+                child: LinearProgressIndicator(value: v, color: color, backgroundColor: color.withValues(alpha: 0.15)),
+              ),
+            ),
+          ),
+        ]);
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+      bar('Loa', engine.levels['sys']!, partnerColor),
+      if (showMic) ...[const SizedBox(height: 4), bar('Mic', engine.levels['mic']!, meColor)],
+    ]);
   }
 }
 
@@ -284,6 +353,13 @@ class _Bubble extends StatelessWidget {
               Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12)),
               const SizedBox(width: 8),
               Text(stamp(line.seconds), style: TextStyle(color: cs.outline, fontSize: 12)),
+              if (line.refined) ...[
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: 'Gemini đã sửa lỗi nhận diện và làm rõ bản dịch',
+                  child: Icon(Icons.auto_awesome, size: 13, color: cs.primary),
+                ),
+              ],
             ]),
             const SizedBox(height: 4),
             main == null

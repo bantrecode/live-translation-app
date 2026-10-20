@@ -49,7 +49,11 @@ class SttWorker {
       f[i] = pcm[i] / 32768.0;
     }
     _send.send([id, language, TransferableTypedData.fromList([f])]);
-    return c.future;
+    // if the isolate ever dies, fail instead of hanging the whole pipeline (and the Stop button)
+    return c.future.timeout(const Duration(seconds: 90), onTimeout: () {
+      _pending.remove(id);
+      throw TimeoutException('Nhận diện quá lâu (>90 giây)');
+    });
   }
 
   void dispose() => _isolate.kill(priority: Isolate.immediate);

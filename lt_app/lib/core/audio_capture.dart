@@ -22,12 +22,31 @@ class AudioCapture {
   final _subs = <StreamSubscription>[];
   bool _sysRunning = false;
 
+  /// Playback devices (speakers, headphones...) that can be captured: `{id, name}`.
+  static Future<List<({String id, String name})>> speakers() async {
+    final list = await _win.invokeMethod<List<Object?>>('devices') ?? const [];
+    return [
+      for (final m in list.cast<Map<Object?, Object?>>()) (id: m['id'] as String, name: m['name'] as String),
+    ];
+  }
+
+  /// Microphones, as `{id, name}`.
+  static Future<List<({String id, String name})>> microphones() async {
+    final rec = AudioRecorder();
+    try {
+      return [for (final d in await rec.listInputDevices()) (id: d.id, name: d.label)];
+    } finally {
+      await rec.dispose();
+    }
+  }
+
   /// Returns a list of human-readable problems for sources that could not be opened.
-  Future<List<String>> start(Set<String> wanted, BlockCallback onBlock) async {
+  /// An empty [micId] / [speakerId] means the Windows default device.
+  Future<List<String>> start(Set<String> wanted, BlockCallback onBlock, {String micId = '', String speakerId = ''}) async {
     final problems = <String>[];
     if (wanted.contains('sys')) {
       try {
-        await _win.invokeMethod('start');
+        await _win.invokeMethod('start', speakerId.isEmpty ? null : speakerId);
         _sysRunning = true;
         // the native side buffers; polling keeps threading simple and safe
         _sysPoll = Timer.periodic(const Duration(milliseconds: 100), (_) async {
@@ -41,10 +60,18 @@ class AudioCapture {
     if (wanted.contains('mic')) {
       try {
         if (!await _recorder.hasPermission()) throw 'chưa được cấp quyền micro';
-        final stream = await _recorder.startStream(const RecordConfig(
+        InputDevice? device;
+        if (micId.isNotEmpty) {
+          for (final d in await _recorder.listInputDevices()) {
+            if (d.id == micId) device = d;
+          }
+          if (device == null) problems.add('Không thấy micro đã chọn, dùng micro mặc định');
+        }
+        final stream = await _recorder.startStream(RecordConfig(
           encoder: AudioEncoder.pcm16bits,
           sampleRate: sampleRate,
           numChannels: 1,
+          device: device,
         ));
         _subs.add(stream.listen((b) => onBlock('mic', _pcm16(b))));
       } catch (e) {

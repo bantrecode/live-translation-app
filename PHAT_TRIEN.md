@@ -22,7 +22,7 @@ Mic (gói record)           -> Segmenter -> Whisper VI -> hiện chữ gốc -> 
 2. **Cắt đoạn (`segmenter.dart`):** theo năng lượng RMS. Bắt đầu khi vượt ngưỡng (Cài đặt → độ nhạy), kết thúc sau 0,8 giây im lặng hoặc 10 giây, bỏ đoạn dưới 0,4 giây, giữ 0,3 giây đầu câu. Loopback không gửi dữ liệu khi im lặng nên có thêm bộ đếm giờ.
 3. **Nhận diện (`stt_worker.dart`):** Whisper qua sherpa-onnx, chạy ở isolate riêng mỗi mô hình để giao diện không đứng. Mỗi nguồn ép đúng ngôn ngữ (loa `en`, mic `vi`).
 4. **Hiển thị liền, dịch sau (`engine.dart`):** chữ gốc hiện ngay khi nhận diện xong; Google Translate (gtx, miễn phí) chạy song song rồi điền vào dòng. Câu được chèn theo thời gian nên đúng thứ tự dù hai nguồn xong lệch nhau.
-5. **Lưu & tóm tắt:** khi dừng, ghi `Documents\LiveTranslation\meeting_*.txt`. Tóm tắt lưu cạnh file (`*.txt.summary.md`).
+5. **Lưu & tóm tắt:** bản nháp tự lưu mỗi 30 giây; khi dừng, ghi `Documents\LiveTranslation\meeting_*.txt`. Tóm tắt lưu cạnh file (`*.txt.summary.md`).
 
 ## 3. Cấu trúc mã (`lt_app/`)
 
@@ -36,16 +36,25 @@ Mic (gói record)           -> Segmenter -> Whisper VI -> hiện chữ gốc -> 
 | `lib/core/model_manager.dart` | Tải và giải nén mô hình lần đầu |
 | `lib/core/engine.dart` | Điều phối toàn bộ luồng, trạng thái cho giao diện |
 | `lib/core/services.dart` | Dịch, cài đặt, tóm tắt, định dạng TXT |
+| `lib/core/gemini.dart` | Gọi Gemini (dự phòng mô hình), tinh chỉnh câu |
+| `lib/core/local_ai.dart` | AI chạy trên máy: bộ dịch envit5 (chương trình phụ) và LLM qua llama-server |
+| `lib/core/translate_router.dart` | Dịch trực tuyến trước, tự chuyển sang envit5 khi lỗi |
+| `lib/core/network_status.dart` | Nhận biết thiết bị có internet hay không (OS + kiểm tra thật) |
+| `lib/core/kill_on_exit.dart` | Job Object: tiến trình phụ chết cùng app |
+| `lib/core/export.dart` | Đọc bản ghi, xuất Markdown / SRT |
+| `lib/core/ai_router.dart` | Tóm tắt / tinh chỉnh: Gemini, Claude, rồi AI trên máy |
+| `tools/prepare_models.py`, `tools/package_windows.ps1` | Tạo mô hình offline và đóng gói thư mục chạy được |
+| `tools/translator/` | Mã chương trình phụ `lt_translator` (envit5) |
 | `lib/ui/` | `home` (điều hướng), `live_page`, `records_page`, `settings_page`, `mini_subtitle`, `theme` |
 | `windows/runner/win_audio.cpp` | Thu âm thanh loa Windows (WASAPI loopback) |
 | `test/segmenter_test.dart` | Kiểm tra bộ cắt đoạn |
 
 ## 4. Giao diện
 
-- **Trực tiếp:** chọn Học (chỉ nghe) hoặc Họp (nghe + nói); bong bóng chat (Đối tác trái, Tôi phải); chữ Việt to, bản gốc nhỏ; chỉnh cỡ chữ, ẩn/hiện bản gốc; nút Bắt đầu/Dừng lớn ở đáy; nút phụ đề nổi.
-- **Phụ đề nổi:** cửa sổ đen luôn nằm trên Zoom, hiện 3 dòng Việt gần nhất, kéo để di chuyển, chỉnh cỡ chữ.
-- **Bản ghi:** danh sách các lần ghi, xem lại, tóm tắt AI, sao chép, mở thư mục, xoá.
-- **Cài đặt:** chọn mô hình tiếng Anh, độ nhạy tiếng nói, API key tóm tắt.
+- **Trực tiếp:** chọn Học (chỉ nghe) hoặc Họp (nghe + nói); bong bóng chat (Đối tác trái, Tôi phải); chữ Việt to, bản gốc nhỏ; chỉnh cỡ chữ, ẩn/hiện bản gốc; nút Bắt đầu/Dừng lớn ở đáy, nút tạm dừng và thanh mức âm lượng; nút phụ đề nổi.
+- **Phụ đề nổi:** cửa sổ luôn nằm trên Zoom, hiện N dòng Việt gần nhất, kéo để di chuyển. Tuỳ biến trong Cài đặt (có xem trước): màu chữ, màu nền, bộ màu dựng sẵn, cỡ chữ, độ trong suốt, số dòng, chữ đậm, hiện thêm tiếng Anh. Trên thanh phụ đề có nút đổi nhanh bộ màu và chỉnh cỡ chữ.
+- **Bản ghi:** danh sách các lần ghi, xem lại, tóm tắt AI, xuất Markdown/SRT, sao chép, mở thư mục, xoá.
+- **Cài đặt:** chọn mô hình tiếng Anh, giao diện phụ đề nổi, tai nghe (lọc tiếng vọng), từ điển sửa lỗi, độ nhạy tiếng nói, API key tóm tắt.
 
 ## 5. Chất lượng và tốc độ nhận diện
 
@@ -54,26 +63,70 @@ Whisper luôn xử lý một khung cố định, nên chi phí mỗi câu gần 
 | Mô hình | Dung lượng tải | Khi nào dùng |
 |---|---|---|
 | `base.en` | ~210 MB | Máy yếu, tiếng Anh rõ |
-| `small.en` (mặc định) | ~640 MB | Đa số trường hợp |
-| `distil-large-v3.5` | ~530 MB | Giọng Ấn Độ / khó nghe; cần máy mạnh |
+| `small.en` | ~640 MB | Cân bằng; ~1,7 giây/câu trên máy phát triển |
+| `distil-large-v3.5` (mặc định) | ~530 MB | Giọng Ấn Độ / khó nghe; ~2,4 giây/câu trên máy phát triển |
 | `small` (đa ngôn ngữ) | ~640 MB | Dùng cho micro tiếng Việt, cố định |
+
+### AI chạy trên máy (offline) và thứ tự ưu tiên
+Nguyên tắc: **trực tuyến trước cho chính xác, offline dự phòng**. Việc chọn trực tuyến hay offline **dựa vào mạng của chính thiết bị** (`NetworkStatus`: tín hiệu của hệ điều hành + kiểm tra thật bằng một yêu cầu nhỏ tới Google; kiểm tra định kỳ). Mất mạng thì dùng mô hình trên máy ngay, có mạng lại thì tự quay về trực tuyến; không phải chờ timeout từng câu.
+
+| Việc | Thứ tự thử | Ghi chú |
+|---|---|---|
+| Nhận diện giọng nói | Whisper trên máy (luôn) | không gửi âm thanh đi |
+| Dịch trực tiếp | Google Translate, rồi envit5 trên máy | lỗi mạng nhớ 30 giây; công tắc "Chế độ offline" ép dùng envit5 |
+| Tinh chỉnh khi đang ghi | Gemini | AI trên máy tranh CPU với nhận diện nên không dùng lúc này |
+| Tinh chỉnh sau khi dừng | Gemini, rồi AI trên máy | |
+| Tóm tắt | Gemini, Claude, rồi AI trên máy | ghi rõ "Tóm tắt bởi" |
+
+- **envit5-translation** (VietAI) chuyển sang CTranslate2 int8, chạy bằng `lt_translator.exe` qua stdin/stdout JSON. ~0,2 giây/câu, hai chiều.
+- **Qwen2.5-3B-Instruct** (GGUF Q4_K_M) chạy bằng `llama-server.exe`; bản ghi dài được tóm tắt từng phần rồi gộp vì cửa sổ ngữ cảnh nhỏ. Kém Gemini (từng bỏ sót một việc cần làm), chỉ làm dự phòng.
+- Tiến trình phụ khởi động khi dùng lần đầu và bị tắt khi đóng app.
+- Mô hình được tìm ở `models/` cạnh exe trước, rồi ở thư mục tải về của người dùng.
+
+### Đóng gói bản cài kèm mô hình
+```
+python tools/prepare_models.py            # tạo offline_models/ (chuyển đổi envit5, tải llama.cpp, Qwen, Whisper)
+./tools/package_windows.ps1               # build + chép exe và models/ vào dist/LiveTranslation
+```
+Tuỳ chọn: `--skip-llm` (bỏ AI tóm tắt, nhẹ hơn ~2 GB), `--whisper small` (chỉ một mô hình Whisper), `-NoModels` (không kèm mô hình, tải khi dùng). Bản đầy đủ khoảng 4,6 GB.
+
+### Vai trò của Gemini
+Đo thực tế: mỗi lần gọi Gemini mất 10–47 giây, nên **không dùng cho luồng trực tiếp**. Google Translate (gtx) mất ~0,3 giây nên vẫn là bộ dịch trực tiếp. Gemini chạy nền cho hai việc:
+- **Tinh chỉnh** (mỗi 45 giây): sửa lỗi nhận diện theo ngữ cảnh và viết lại bản dịch rõ nghĩa; câu đã sửa có biểu tượng ✨; khi dừng, file được lưu lại bản đã sửa.
+- **Tóm tắt** ở tab Bản ghi.
+
+**Mô hình Gemini lấy trực tiếp từ Google:** mặc định "Tự động". App hỏi Google danh sách mô hình key dùng được, lọc loại không phù hợp và xếp nhanh/rẻ trước (flash-lite, `-latest`, bản mới), rồi tự thử mô hình kế tiếp khi gặp 404/429/5xx/quá chậm; nếu mô hình biến mất thì tải lại danh sách và thử lại. Có thể chọn tay trong Cài đặt từ danh sách thật. Tên cố định như `gemini-2.5-flash` đã bị Google ngưng cấp, nên không dùng tên cố định.
 
 Nếu giọng vẫn khó, các hướng tiếp theo: từ điển thuật ngữ/tên riêng, ghép câu ngắn thành câu dài trước khi dịch, dùng GPU, dịch bằng Gemini có ngữ cảnh thay Google Translate.
 
 ## 6. Kế hoạch phát triển tiếp
 
-### Android (ưu tiên kế)
+### Android (ưu tiên kế, cần cài Android SDK)
+- [ ] Dịch offline bằng **ML Kit Translation** của Google (gói `google_mlkit_translation`, mô hình ~30 MB mỗi ngôn ngữ, tải một lần): cắm vào giao diện `TextTranslator` như `TranslateRouter` đang dùng. Dịch trực tuyến vẫn là ưu tiên.
+- [ ] AI tóm tắt offline trên điện thoại: llama-server `.exe` không chạy trên Android. Hướng thử: MediaPipe LLM Inference với mô hình Gemma nhỏ, hoặc Gemini Nano (AICore) nếu máy hỗ trợ; nếu không, tóm tắt bằng Gemini khi có mạng.
 - [ ] Dịch vụ Kotlin thu mic + `AudioPlaybackCapture` (Android 10+), tách thành hai nguồn `mic` và `sys` giống Windows.
 - [ ] Kiểm tra `sherpa_onnx` và `record` trên điện thoại thật; dùng mô hình nhỏ (`base.en`).
 - [ ] Bố cục một cột, thanh điều hướng dưới (đã có sẵn khi màn hình hẹp).
 - [ ] Giới hạn đã biết: Android thường chặn thu cuộc gọi thoại Zoom/Teams → cần bật loa ngoài.
 
 ### Windows
-- [ ] Tạm dừng / tiếp tục; tự lưu bản nháp mỗi 30 giây để không mất khi app sập.
-- [ ] Từ điển thuật ngữ / tên riêng.
+- [x] Tạm dừng / tiếp tục; tự lưu bản nháp mỗi 30 giây để không mất khi app sập.
+- [x] Từ điển sửa lỗi (tên riêng, thuật ngữ) trong Cài đặt.
+- [x] Phụ đề nổi tuỳ biến màu chữ / màu nền / cỡ chữ / độ trong suốt.
+- [x] Chống chữ lặp vô tận của Whisper; chống treo khi nhận diện lỗi; lưu đủ bản dịch khi dừng.
+- [x] Tinh chỉnh nền bằng Gemini (sửa lỗi nhận diện + dịch rõ nghĩa); sửa lỗi tóm tắt do tên mô hình bị ngưng.
+- [ ] Đo độ chính xác với đoạn giọng Ấn thật (cần mẫu âm thanh).
+- [x] AI chạy trên máy: dịch envit5, tóm tắt/tinh chỉnh bằng Qwen, chế độ offline, bộ cài kèm mô hình.
+- [x] Tiến trình phụ chết cùng app (Windows Job Object, đã kiểm chứng thoát cứng).
+- [ ] Thử tải RAM khi chạy đồng thời Whisper + Qwen.
+- [ ] Thử mô hình AI trên máy tốt hơn Qwen2.5-3B cho tiếng Việt; so sánh envit5 với Google trên nhiều câu hơn.
 - [ ] Ghép các đoạn ngắn thành câu trước khi dịch.
-- [ ] Chọn thiết bị mic / loa thủ công; thanh mức âm lượng.
-- [ ] Xuất DOCX / Markdown / SRT.
+- [ ] Nền phụ đề trong suốt riêng (chữ giữ nguyên độ rõ).
+- [x] Nhớ vị trí/kích thước cửa sổ phụ đề giữa các lần mở.
+- [x] Thanh mức âm lượng loa / mic.
+- [x] Chọn thiết bị mic / loa thủ công (Cài đặt → Thiết bị âm thanh).
+- [x] Xuất Markdown và phụ đề SRT (tab Bản ghi).
+- [ ] Xuất DOCX.
 - [ ] Tách nhiều người nói trong luồng loa (nặng, để sau).
 - [ ] Đóng gói bộ cài (installer) và ký số.
 
@@ -81,9 +134,12 @@ Nếu giọng vẫn khó, các hướng tiếp theo: từ điển thuật ngữ/
 
 | Vấn đề | Cách xử lý |
 |---|---|
-| Không đeo tai nghe: mic thu lại tiếng loa nên bị ghi trùng thành "Tôi" | Đeo tai nghe; về sau có thể trừ tiếng vọng |
+| Không đeo tai nghe: mic thu lại tiếng loa | Bộ lọc tiếng vọng bỏ tiếng mic khi loa đang phát (nên không nói chen được); đeo tai nghe và bật công tắc trong Cài đặt để tắt lọc |
 | Nhiều người nước ngoài gộp thành một "Đối tác" | Để sau |
+| Độ trong suốt phụ đề áp dụng cho cả cửa sổ (chữ cũng mờ theo) | Giữ độ trong suốt từ 70% trở lên; sẽ làm nền trong suốt riêng |
 | Độ trễ = thời gian người nói dứt câu + thời gian nhận diện | Chọn mô hình nhẹ hơn; xem thanh trạng thái |
 | Google Translate không chính thức, có thể bị giới hạn nếu dùng rất nhiều | Chuyển sang dịch bằng Gemini khi cần |
 | Văn bản (không phải âm thanh) được gửi tới Google khi dịch, và tới Gemini/Claude khi tóm tắt | Cân nhắc với nội dung nhạy cảm |
-| Cần Windows 10/11 64-bit; mô hình tải lần đầu cần mạng | |
+| Bản cài kèm mô hình rất nặng (~4,6 GB) | Bỏ bớt bằng `--skip-llm` / chọn ít mô hình Whisper |
+| AI tóm tắt trên máy kém Gemini | Chỉ dùng làm dự phòng; ưu tiên trực tuyến |
+| Cần Windows 10/11 64-bit; mô hình tải lần đầu cần mạng (trừ bản cài kèm mô hình) | |

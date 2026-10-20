@@ -1,8 +1,14 @@
 #include "win_audio.h"
 
+#include <windows.h>
+
+#include <initguid.h>
+
 #include <audioclient.h>
 #include <mmdeviceapi.h>
-#include <windows.h>
+#include <propkeydef.h>
+#include <propsys.h>
+#include <functiondiscoverykeys_devpkey.h>
 
 #include <atomic>
 #include <cmath>
@@ -21,8 +27,9 @@ constexpr int kTargetRate = 16000;
 // Captures the default output device's mix (WASAPI loopback), downmixed to mono PCM16 at 16 kHz.
 class LoopbackCapture {
  public:
-  std::string Start() {
+  std::string Start(const std::string& device_id) {
     if (running_) return "";
+    device_id_ = Widen(device_id);
     running_ = true;
     std::string error;
     std::mutex m;
@@ -91,8 +98,9 @@ class LoopbackCapture {
     HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
                                   __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
     if (FAILED(hr)) return fail("MMDeviceEnumerator", hr);
-    hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
-    if (FAILED(hr)) { enumerator->Release(); return fail("GetDefaultAudioEndpoint", hr); }
+    hr = device_id_.empty() ? enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device)
+                            : enumerator->GetDevice(device_id_.c_str(), &device);
+    if (FAILED(hr)) { enumerator->Release(); return fail(device_id_.empty() ? "GetDefaultAudioEndpoint" : "GetDevice", hr); }
     hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&client));
     if (FAILED(hr)) { device->Release(); enumerator->Release(); return fail("Activate", hr); }
     hr = client->GetMixFormat(&fmt);
@@ -187,11 +195,70 @@ class LoopbackCapture {
     return "";
   }
 
+  static std::wstring Widen(const std::string& s) {
+    if (s.empty()) return L"";
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(n, 0);
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+  }
+
+  std::wstring device_id_;
   std::atomic<bool> running_{false};
   std::thread thread_;
   std::mutex buf_mutex_;
   std::vector<uint8_t> buf_;
 };
+
+std::string Narrow(const wchar_t* w) {
+  if (!w || !*w) return "";
+  int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+  std::string out(n - 1, 0);
+  WideCharToMultiByte(CP_UTF8, 0, w, -1, out.data(), n, nullptr, nullptr);
+  return out;
+}
+
+// Active playback devices (speakers, headphones, HDMI...) as [{id, name}].
+flutter::EncodableList ListRenderDevices() {
+  using flutter::EncodableMap;
+  using flutter::EncodableValue;
+  flutter::EncodableList out;
+  IMMDeviceEnumerator* enumerator = nullptr;
+  if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
+                              reinterpret_cast<void**>(&enumerator)))) {
+    return out;
+  }
+  IMMDeviceCollection* devices = nullptr;
+  if (SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &devices))) {
+    UINT count = 0;
+    devices->GetCount(&count);
+    for (UINT i = 0; i < count; ++i) {
+      IMMDevice* dev = nullptr;
+      if (FAILED(devices->Item(i, &dev))) continue;
+      LPWSTR id = nullptr;
+      IPropertyStore* props = nullptr;
+      std::string name;
+      if (SUCCEEDED(dev->OpenPropertyStore(STGM_READ, &props))) {
+        PROPVARIANT v;
+        PropVariantInit(&v);
+        if (SUCCEEDED(props->GetValue(PKEY_Device_FriendlyName, &v)) && v.vt == VT_LPWSTR) name = Narrow(v.pwszVal);
+        PropVariantClear(&v);
+        props->Release();
+      }
+      if (SUCCEEDED(dev->GetId(&id))) {
+        EncodableMap m;
+        m[EncodableValue("id")] = EncodableValue(Narrow(id));
+        m[EncodableValue("name")] = EncodableValue(name);
+        out.push_back(EncodableValue(m));
+        CoTaskMemFree(id);
+      }
+      dev->Release();
+    }
+    devices->Release();
+  }
+  enumerator->Release();
+  return out;
+}
 
 LoopbackCapture g_capture;
 
@@ -204,12 +271,16 @@ void RegisterWinAudio(flutter::BinaryMessenger* messenger) {
   channel->SetMethodCallHandler([](const flutter::MethodCall<EncodableValue>& call,
                                    std::unique_ptr<flutter::MethodResult<EncodableValue>> result) {
     if (call.method_name() == "start") {
-      std::string e = g_capture.Start();
+      std::string device_id;
+      if (const auto* arg = std::get_if<std::string>(call.arguments())) device_id = *arg;
+      std::string e = g_capture.Start(device_id);
       if (e.empty()) result->Success(EncodableValue(true));
       else result->Error("loopback", e);
     } else if (call.method_name() == "stop") {
       g_capture.Stop();
       result->Success();
+    } else if (call.method_name() == "devices") {
+      result->Success(EncodableValue(ListRenderDevices()));
     } else if (call.method_name() == "read") {
       result->Success(EncodableValue(g_capture.Take()));
     } else {

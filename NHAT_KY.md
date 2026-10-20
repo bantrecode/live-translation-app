@@ -76,6 +76,140 @@ Phản hồi: bản dịch hơi chậm; giọng Anh-Ấn khó nhận; giao diệ
 
 **Công cụ kiểm tra:** `lt_app/tool/stt_check.dart` nhận diện một file wav bằng mô hình đã tải, không cần giao diện. Ghi chú: Windows có `onnxruntime.dll` cũ trong System32 nên script phải nạp bản đúng bằng đường dẫn đầy đủ (app thì không bị vì dll nằm cạnh exe).
 
+## 2026-10-21 – Tính năng Windows: độ tin cậy và độ chính xác
+
+**Đã làm**
+- **Tự lưu bản nháp** mỗi 30 giây vào đúng file của phiên đó, nên app sập hay mất điện không mất cuộc họp (khi dừng, file được ghi lại đầy đủ).
+- **Tạm dừng / tiếp tục** (nút cạnh nút Dừng). Thiết bị vẫn mở, chỉ bỏ qua âm thanh.
+- **Thanh mức âm lượng Loa / Mic** ở thanh dưới: nhìn là biết app có đang nghe được loa/mic hay không. Đây cũng là công cụ chẩn đoán khi "không hiện chữ".
+- **Từ điển sửa lỗi** (Cài đặt): mỗi dòng `sai=đúng`, áp dụng cho tiếng Anh trước khi dịch (tên người, thuật ngữ, từ giọng Ấn hay bị nghe nhầm). Khớp nguyên từ, không phân biệt hoa thường.
+- Unit test: thêm 2 bài từ điển và 1 bài lọc tiếng vọng (tổng 5 bài, đều đạt). Phân tích tĩnh sạch, build release thành công.
+
+**Sự cố khi viết:** các chuỗi thoát (xuống dòng và ranh giới từ trong biểu thức chính quy) bị biến thành ký tự thật khi chèn mã Dart qua script Python, làm hỏng 2 file. Từ nay sửa mã Dart có chuỗi thoát bằng công cụ Edit trực tiếp.
+
+**Chưa kiểm tra bằng âm thanh thật:** tạm dừng, thanh mức, tự lưu 30 giây, từ điển (mới có unit test cho từ điển).
+
+**Việc tiếp theo:** ghép câu ngắn trước khi dịch; chọn thiết bị mic/loa; Android (cần cài Android SDK, chưa có trên máy).
+
+## 2026-10-21 – Rà soát lỗi và phụ đề Zoom tuỳ biến màu
+
+**Rà soát mã, các lỗi tìm thấy và đã sửa**
+1. **Treo khi dừng:** nếu luồng nhận diện chết, nút Dừng chờ mãi. Thêm giới hạn 90 giây cho mỗi lần nhận diện.
+2. **File lưu thiếu bản dịch:** trước đây chỉ chờ cố định 0,8 giây cho các bản dịch cuối. Giờ đếm số bản dịch đang chờ và đợi tối đa 10 giây.
+3. **Tạm dừng để sót âm:** đoạn đang nói dở khi bấm tạm dừng bị dính vào lần nói sau. Giờ xả (gửi nhận diện) đoạn đó ngay khi tạm dừng.
+4. **Khởi động lỗi không dọn:** nếu mở thiết bị lỗi giữa chừng, các thiết bị đã mở vẫn chạy. Giờ đóng hết và đặt lại trạng thái trước khi báo lỗi.
+5. **Chữ lặp vô tận:** Whisper trên tiếng ồn hay sinh "bắt đầu bóng, bắt đầu bóng, ..." (thấy trong bản ghi thật). Thêm bước gộp cụm 1–4 từ lặp từ 3 lần trở lên thành một. Có unit test.
+6. **Dịch lỗi tạm thời:** Google đôi khi trả 429/5xx; thêm một lần thử lại sau 0,7 giây.
+7. **Chế độ Học/Họp lệch giữa hai cửa sổ:** chọn chế độ xong mà chưa bấm Bắt đầu thì phụ đề nổi vẫn dùng chế độ cũ. Giờ lưu ngay khi đổi.
+
+**Phụ đề nổi trên Zoom tuỳ biến được** (Cài đặt → Phụ đề nổi trên Zoom, có xem trước trực tiếp)
+- Màu chữ và màu nền (18 màu), 6 bộ màu dựng sẵn (trắng/đen, vàng/đen, xanh lá/đen, lam/đen, đen/trắng, trắng/xanh đậm).
+- Cỡ chữ 16–64, độ trong suốt cửa sổ 30–100%, số dòng 1–5, chữ đậm, hiện thêm tiếng Anh nhỏ bên dưới, nút đặt lại.
+- Trên chính thanh phụ đề có nút palette: bấm để đổi nhanh sang bộ màu kế tiếp, cùng nút chỉnh cỡ chữ và tạm dừng.
+- Khi bản dịch chưa về, phụ đề hiện chữ tiếng Anh (chữ mờ nghiêng) thay vì dấu "...".
+- Kỹ thuật: lớp `Settings` thành `ChangeNotifier`, cửa sổ phụ đề nghe thay đổi nên đổi màu/cỡ là thấy ngay; hỗ trợ lưu số nguyên (màu).
+
+**Kiểm tra:** phân tích tĩnh sạch; 6 unit test đạt; build release thành công; app mở chạy ổn định. **Chưa kiểm tra bằng mắt:** giao diện phụ đề tuỳ biến, độ trong suốt cửa sổ trên Windows thật.
+
+**Hạn chế đã biết:** độ trong suốt áp dụng cho cả cửa sổ (chữ cũng mờ theo), chưa làm được nền trong suốt chỉ riêng nền.
+
+## 2026-10-21 – Ưu tiên nghe chính xác và dịch rõ: tích hợp Gemini đúng chỗ
+
+**Yêu cầu:** ưu tiên nhận diện âm thanh chính xác và bản dịch rõ ràng; người dùng đã nhập Gemini API key vào app.
+
+**Đo thực tế trước khi thiết kế** (script gọi thẳng API bằng key của người dùng)
+- Gemini xử lý âm thanh rất tốt: nhận đúng cả câu và dịch tự nhiên.
+- **Nhưng độ trễ 10–47 giây mỗi lần gọi** (kể cả câu "Say hi" chỉ mất 10–14 giây), trong khi Google Translate thường mất 0,26 giây. → Gemini **không dùng được cho dịch trực tiếp**. Quyết định: nhận diện và dịch trực tiếp vẫn chạy trên máy + Google Translate; Gemini chỉ chạy nền để tinh chỉnh và để tóm tắt.
+- **Lỗi nghiêm trọng tìm thấy:** mô hình `gemini-2.5-flash` đã bị Google ngưng cấp cho người dùng mới (lỗi 404). Nút Tóm tắt trước đây gọi đúng tên này nên **không chạy được với key của người dùng**. Đã sửa: dùng tên có đuôi `-latest` (tự trỏ đến bản mới nhất), tự chuyển sang mô hình dự phòng khi gặp 404/429/5xx/quá chậm, và cho đổi tên mô hình trong Cài đặt.
+
+**Đã làm**
+- **Tinh chỉnh nền bằng Gemini** (`lib/core/gemini.dart`): cứ 45 giây gửi các câu tiếng Anh đã qua (trừ 20 giây gần nhất) kèm bản dịch nháp; Gemini sửa lỗi nhận diện theo ngữ cảnh (giọng Ấn, thuật ngữ) và viết lại bản dịch rõ nghĩa. Câu đã sửa có biểu tượng ✨. Khi bấm Dừng, phần còn lại được tinh chỉnh rồi file lưu được ghi lại bản đã sửa. Lỗi Gemini không ảnh hưởng dịch trực tiếp.
+  Thử thật: "sprint plan and the **dead line** for the **relies**" → "sprint plan and the **deadline** for the **release**"; "đường chết" → "thời hạn"; mất 17 giây với `gemini-flash-lite-latest`.
+- **Mô hình nhận diện mặc định → `distil-large-v3.5`** (chính xác nhất cho giọng khó). Đo trên máy này: **2,4 giây/câu so với 1,7 giây của `small.en`** nên chỉ chậm hơn chút. Đã tải sẵn và đặt làm lựa chọn của người dùng.
+- Sửa lỗi nhỏ: file lưu in chữ "null" khi bản dịch chưa về; giờ để trống.
+
+**Kiểm tra:** phân tích tĩnh sạch; 6 unit test đạt; build release thành công; nhận diện bằng `distil-large-v3.5` đúng câu mẫu; tinh chỉnh và dự phòng mô hình Gemini thử trên API thật. **Chưa kiểm tra:** toàn bộ luồng tinh chỉnh trong app khi họp thật; giọng Ấn thật (chưa có âm thanh mẫu để đo).
+
+**Công cụ kiểm tra thêm:** `lt_app/tool/gemini_check.dart`.
+
+**Việc tiếp theo:** đo độ chính xác trên đoạn giọng Ấn thật (cần người dùng cung cấp đoạn ghi); ghép câu ngắn; chọn thiết bị âm thanh; Android.
+
+## 2026-10-21 – AI chạy trên máy (offline) và bộ cài kèm mô hình
+
+**Yêu cầu:** người dùng đánh giá dự án rất tốt khi học Zoom (âm thanh vào hệ thống, dịch, tóm tắt). Muốn thêm AI chạy trên máy để thay thế khi Gemini hết lượt hoặc khi offline; dịch chuẩn bằng mô hình envit5 trên máy tính, trên điện thoại dùng mô hình dịch có sẵn của Google; bản cài exe kèm luôn mô hình; **ưu tiên trực tuyến cho chính xác**.
+
+**Thiết kế: "trực tuyến trước, offline dự phòng"**
+- **Dịch:** Google Translate trước. Mất mạng hoặc bị giới hạn thì tự chuyển sang envit5 trên máy, và nhớ 30 giây để không chờ timeout ở từng câu. Có công tắc "Chế độ offline" ép chỉ dùng mô hình trên máy.
+- **Tóm tắt:** Gemini, rồi Claude (nếu có key), rồi AI trên máy. Kết quả ghi rõ "Tóm tắt bởi: ...".
+- **Tinh chỉnh:** nền khi đang ghi chỉ dùng Gemini (AI trên máy sẽ tranh CPU với nhận diện giọng nói). Sau khi dừng, nếu Gemini lỗi thì AI trên máy làm nốt.
+
+**Mô hình đã chọn và kết quả đo**
+- **envit5-translation (VietAI)**, chuyển sang CTranslate2 int8 (265 MB), chạy bằng một chương trình phụ `lt_translator.exe` (Python + ctranslate2, đóng gói PyInstaller, 111 MB) trao đổi qua stdin/stdout. Chất lượng gần ngang Google trên 8 câu thử (kể cả câu thuật ngữ IT), **0,13-0,24 giây/câu**; có chỗ kém hơn (câu "take this offline" dịch chưa sát). Dịch cả hai chiều Anh và Việt.
+- **Qwen2.5-3B-Instruct (Q4_K_M, ~2 GB)** qua llama.cpp `llama-server.exe` (bản CPU). Tóm tắt một cuộc họp mẫu trong **20 giây** (gồm nạp mô hình), đủ ý chính và quyết định nhưng **bỏ sót một việc cần làm** (yếu hơn Gemini). Tinh chỉnh dạng JSON chạy được (12 giây cho 2 câu), sửa được "dead line" nhưng đôi chỗ chưa hoàn hảo.
+- Lý do dùng chương trình phụ thay vì nhúng thẳng: ctranslate2 và llama.cpp không có thư viện Dart; chạy tiến trình riêng ổn định hơn và dễ thay mô hình. Tiến trình phụ được tắt khi đóng app.
+
+**Đã làm (mã)**
+- `lib/core/local_ai.dart` (bộ dịch + LLM chạy trên máy), `translate_router.dart` (ưu tiên trực tuyến, nhớ lỗi 30 giây), `ai_router.dart` (tóm tắt/tinh chỉnh có dự phòng, chia nhỏ bản ghi dài cho mô hình nhỏ).
+- Cài đặt: mục "AI chạy trên máy (offline)" hiện mô hình nào đã có và công tắc offline. Thanh dưới màn hình hiện dịch bằng "Google" hay "offline (envit5)".
+- Tìm mô hình ở `models/` cạnh file exe trước, rồi thư mục tải về của người dùng (kể cả Whisper).
+- Tiện ích: `tools/prepare_models.py` (chuyển đổi/tải toàn bộ mô hình offline), `tools/package_windows.ps1` (build và gói thư mục chạy được, có `models/`), `.gitignore` bỏ thư mục sinh ra.
+- Kiểm tra: 10 unit test đạt; kiểm tra thật bộ dịch, bộ định tuyến (trực tuyến sang offline, chế độ offline, nhớ lỗi), tóm tắt và tinh chỉnh bằng Qwen; **bộ cài đầy đủ 4,6 GB** (exe + envit5 + Qwen + 2 mô hình Whisper) chạy được từ thư mục cài, không phụ thuộc thư mục tải về.
+
+**Android (chưa làm được):** máy chưa có Android SDK nên chưa viết/biên dịch được. Kế hoạch: dịch offline bằng ML Kit Translation của Google (mô hình ~30 MB mỗi ngôn ngữ, đúng yêu cầu "mô hình dịch có sẵn của Google"), cắm vào cùng giao diện bộ dịch; AI tóm tắt offline trên điện thoại cần hướng khác vì không chạy được llama-server (xem `PHAT_TRIEN.md`).
+
+**Sự cố khi viết:** chèn mã Dart bằng script làm hỏng các chuỗi có ký tự thoát hai lần nữa (records_page, model_manager); đã sửa trực tiếp bằng công cụ Edit.
+
+**Hạn chế đã biết**
+- Bộ cài rất nặng (4,6 GB) vì kèm mô hình; có thể bỏ bớt bằng `--skip-llm` hoặc chọn ít mô hình Whisper.
+- AI tóm tắt trên máy kém Gemini; chỉ nên dùng làm dự phòng.
+- Chưa quan sát trực tiếp việc tiến trình phụ được tắt khi đóng cửa sổ (đã thêm mã xử lý thoát).
+- Chưa kiểm tra giao diện mục Offline bằng mắt.
+
+## 2026-10-21 – Làm thêm: độ bền, xuất file, chọn thiết bị, nhớ vị trí phụ đề
+
+Chọn các mục trong kế hoạch có giá trị thực tế nhất mà làm và kiểm tra được ngay trên Windows.
+
+**1. Tiến trình phụ không bao giờ sống lâu hơn app** (`lib/core/kill_on_exit.dart`)
+- Trước đây chỉ dựa vào việc tắt khi đóng cửa sổ. Nếu app sập hoặc bị kill, `llama-server` (chiếm ~2,5 GB RAM) và bộ dịch có thể bị bỏ lại.
+- Dùng Windows Job Object với cờ "kill on job close": mọi tiến trình phụ gán vào job sẽ chết cùng app, kể cả khi app thoát đột ngột.
+- **Đã kiểm chứng:** script cho một tiến trình con chạy mãi (`ping -t`), gán vào job rồi thoát cứng; tiến trình con biến mất ngay. Đã gán cho cả bộ dịch và llama-server.
+
+**2. Xuất file Markdown và phụ đề SRT** (`lib/core/export.dart`, tab Bản ghi, nút "Xuất")
+- Đọc lại file bản ghi `.txt` thành từng cặp câu (cả hai chiều). `.md`: tóm tắt trước, rồi nội dung (tiếng Việt in đậm, tiếng Anh trích dẫn bên dưới). `.srt`: phụ đề tiếng Việt, mỗi dòng kết thúc khi dòng sau bắt đầu (tối thiểu 1,5 giây, tối đa 8 giây).
+- 4 unit test (đọc cặp câu, thiếu bản dịch, nội dung Markdown, định dạng SRT). DOCX chưa làm.
+
+**3. Chọn thiết bị âm thanh** (Cài đặt → Thiết bị âm thanh)
+- Chọn loa/tai nghe cần nghe (kể cả Bluetooth, HDMI) và micro; mặc định vẫn là thiết bị mặc định của Windows. Nút quét lại thiết bị.
+- C++ (`win_audio.cpp`) liệt kê các thiết bị phát và mở thu theo mã thiết bị; Dart dùng `record` cho micro.
+- **Đã kiểm chứng:** chương trình thử riêng liệt kê đúng 4 thiết bị phát trên máy này và mở được từng thiết bị theo mã. **Chưa kiểm tra bằng mắt:** màn hình chọn thiết bị và việc thu thật từ thiết bị không mặc định.
+
+**4. Nhớ vị trí và kích thước cửa sổ phụ đề** (kiểm tra vị trí còn nằm trong màn hình đang cắm, tránh mất cửa sổ khi rút màn hình phụ); khi thoát chế độ phụ đề, cửa sổ chính trở lại đúng chỗ cũ. Chưa kiểm tra bằng mắt.
+
+**Kiểm tra chung:** phân tích tĩnh sạch; 14 unit test đạt; build release thành công; bản gói đầy đủ (4,6 GB) tạo lại và app mở chạy ổn định.
+
+**Việc tiếp theo:** thử mô hình tóm tắt tốt hơn Qwen2.5-3B; ghép câu ngắn trước khi dịch; Android (cần Android SDK); xuất DOCX; so sánh độ chính xác với giọng Ấn Độ thật.
+
+## 2026-10-21 – Tự nhận biết mạng của thiết bị và lấy danh sách mô hình Gemini từ Google
+
+**Yêu cầu:** (1) chuyển trực tuyến/offline phải dựa vào mạng của chính thiết bị (máy tính hay điện thoại); (2) mục mô hình Gemini nên lấy trực tiếp từ Google, nếu không mô hình bị ngưng lúc nào không biết và app sẽ lỗi.
+
+**1. Nhận biết mạng tự động** (`lib/core/network_status.dart`)
+- Hệ điều hành chỉ cho biết "card mạng có bật không", chưa phải "có internet". Nên app lấy tín hiệu đổi mạng của hệ điều hành (gói `connectivity_plus`, có cả Windows và Android) rồi **kiểm tra thật** bằng một yêu cầu nhỏ tới Google (`generate_204`). Kiểm tra định kỳ: 60 giây khi có mạng, 8 giây khi mất mạng (để quay lại trực tuyến sớm).
+- Bộ dịch: khi thiết bị không có mạng, đi thẳng sang envit5, **không còn chờ timeout ở từng câu**. Khi một yêu cầu trực tuyến vẫn lỗi, app coi như mất mạng ngay rồi xác minh lại nền; kèm 20 giây nghỉ cho trường hợp lỗi không phải do mạng (Google giới hạn tốc độ).
+- Tóm tắt và tinh chỉnh: bỏ qua Gemini/Claude khi không có mạng và dùng AI trên máy.
+- Giao diện: nhãn "Trực tuyến / Offline" ở trang Trực tiếp; mục "Kết nối mạng của thiết bị" trong Cài đặt. Công tắc "Chế độ offline" vẫn ép chỉ dùng mô hình trên máy.
+- Mã dùng chung nên bản Android hưởng cùng cơ chế.
+
+**2. Danh sách mô hình Gemini lấy trực tiếp từ Google** (`lib/core/gemini.dart`)
+- Mặc định là "Tự động": app hỏi Google mô hình nào key này dùng được (mất ~0,4 giây, lưu tạm 6 giờ), bỏ các loại không phù hợp (giọng nói, ảnh, embedding, live, Gemma...) và xếp theo: nhanh và rẻ trước (flash-lite, rồi flash, rồi pro), bí danh `-latest` trước bản gắn số phiên bản, bản mới trước bản cũ, bản preview sau cùng.
+- Khi gọi lỗi vì mô hình bị ngưng (404), giới hạn (429), lỗi máy chủ hoặc quá chậm thì thử mô hình kế tiếp; nếu có mô hình đã biến mất thì **tải lại danh sách từ Google rồi thử lại**. Danh sách dự phòng cố định chỉ dùng khi không lấy được từ Google.
+- Cài đặt: ô chọn mô hình lấy danh sách thật từ Google (kèm nút lấy lại); danh sách không tự gọi theo từng phím gõ.
+- **Thử thật với key của người dùng:** lấy được 19 mô hình dùng được; xếp đầu `gemini-flash-lite-latest`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`; gọi bằng tên đã bị ngưng (`gemini-2.5-flash`) vẫn chạy nhờ chuyển sang mô hình khác.
+
+**Kiểm tra:** phân tích tĩnh sạch; 20 unit test đạt (thêm: bộ dịch đi thẳng offline khi mất mạng, nghỉ sau lỗi, tự quay lại trực tuyến, kiểm tra mạng và phục hồi, xếp hạng mô hình bằng danh sách thật của Google); build release và bản gói thành công. **Chưa thử thật:** rút mạng khi đang họp (mới mô phỏng bằng test), giao diện mới bằng mắt.
+
+**Hạn chế đã biết:** Gemini chậm (10–30 giây mỗi lần gọi trên key này), nên mọi thứ dùng Gemini đều chạy nền. Xếp hạng mô hình là heuristic theo tên; nếu Google đổi cách đặt tên, vẫn chọn tay được trong Cài đặt.
+
 ---
 
 ## Mẫu cho các lần sau

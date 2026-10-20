@@ -7,10 +7,15 @@ import 'package:path_provider/path_provider.dart';
 
 import 'audio_capture.dart';
 import 'config.dart';
+import 'local_ai.dart';
+import 'ai_router.dart';
+import 'gemini.dart';
 import 'model_manager.dart';
+import 'network_status.dart';
 import 'segmenter.dart';
 import 'services.dart';
 import 'stt_worker.dart';
+import 'translate_router.dart';
 
 enum EngineState { idle, loading, running }
 
@@ -25,10 +30,32 @@ class Engine extends ChangeNotifier {
   Engine(this.settings);
   final Settings settings;
 
+  /// Offline toolkit (envit5 translator, local LLM); created in [init].
+  late final LocalAi localAi;
+  late final TranslateRouter router;
+
+  /// Whether this device can reach the internet; online engines are used only while it can.
+  final network = NetworkStatus();
+
+  /// Must be called once before the first use (finds the bundled/downloaded offline models).
+  Future<void> init() async {
+    localAi = LocalAi(await modelRoots());
+    router = TranslateRouter(localAi, translate,
+        isOnline: () => network.online.value, onOnlineFailure: network.reportFailure);
+    unawaited(network.start());
+  }
+
+  /// Engine that produced the latest translation: 'online' (Google) or 'local' (envit5).
+  String get translateEngine => router.lastEngine;
+
   final lines = <Line>[];
   var state = EngineState.idle;
   var status = 'Sẵn sàng';
   String? lastSavedPath;
+  var paused = false;
+
+  /// Input level 0..1 per source, for the meters (separate notifiers so only the meters repaint).
+  final levels = {'sys': ValueNotifier<double>(0), 'mic': ValueNotifier<double>(0)};
 
   /// Seconds spent recognising the most recent segment (shown so the user can judge model speed).
   double lastRecognitionSeconds = 0;
@@ -40,6 +67,14 @@ class Engine extends ChangeNotifier {
   final _modelOf = <String, String>{}; // source id -> model name
   final _chains = <String, Future<void>>{}; // per-source order
   Timer? _poll;
+  Timer? _autosave;
+  String? _sessionPath;
+  var _pendingTranslations = 0;
+  Timer? _refineTimer;
+  var _refining = false;
+
+  /// Short note about the background Gemini refinement (shown under the transcript).
+  var refineNote = '';
 
   double get elapsed => _clock.elapsedMilliseconds / 1000;
 
@@ -53,6 +88,8 @@ class Engine extends ChangeNotifier {
     state = EngineState.loading;
     lines.clear();
     lastSavedPath = null;
+    paused = false;
+    refineNote = '';
     notifyListeners();
     try {
       final wanted = lectureMode ? {'sys'} : {'sys', 'mic'};
@@ -82,28 +119,144 @@ class Engine extends ChangeNotifier {
       for (final id in wanted) {
         _segmenters[id] = Segmenter(_clock, speechRms: settings.speechRms);
       }
-      final problems = await _capture.start(wanted, _onBlock);
+      final problems = await _capture.start(wanted, _onBlock, micId: settings.micDevice, speakerId: settings.speakerDevice);
       if (problems.length == wanted.length) {
         await _capture.stop();
         throw Exception(problems.join('\n'));
       }
       _poll = Timer.periodic(const Duration(milliseconds: 100), (_) {
+        if (paused) return;
         for (final e in _segmenters.entries) {
           final seg = e.value.pollTimeout();
           if (seg != null) _enqueue(e.key, seg);
         }
       });
+      final dir = await recordsDir();
+      final t = DateTime.now();
+      String two(int n) => n.toString().padLeft(2, '0');
+      _sessionPath = '${dir.path}/meeting_${t.year}${two(t.month)}${two(t.day)}_${two(t.hour)}${two(t.minute)}${two(t.second)}.txt';
+      // draft every 30 s so a crash or power loss does not lose the meeting
+      _autosave = Timer.periodic(const Duration(seconds: 30), (_) => _saveDraft());
+      if (settings.refine && settings.geminiKey.isNotEmpty && !settings.offlineMode) { // each batch re-checks the network
+        _refineTimer = Timer.periodic(const Duration(seconds: 45), (_) => _refineBatch(lines));
+      }
       state = EngineState.running;
       _set(problems.isEmpty ? 'Đang nghe...' : problems.join(' | '));
     } catch (e) {
+      // release anything opened before the failure so the next attempt starts clean
+      _poll?.cancel();
+      _autosave?.cancel();
+      _refineTimer?.cancel();
+      await _capture.stop();
       state = EngineState.idle;
       _clock.stop();
       _set('Lỗi: $e');
     }
   }
 
+  /// Sends not-yet-refined English lines (older than 20 s, unless [everything]) to Gemini, which corrects
+  /// recognition errors using context and returns a clearer Vietnamese translation. Slow, so it runs in
+  /// the background; failures never affect live translation. Online first: if Gemini fails (quota,
+  /// no internet) and [allowLocal] is set, the local model does the job. Returns the lines improved.
+  Future<int> _refineBatch(List<Line> pool, {bool everything = false, bool allowLocal = false}) async {
+    final online = settings.geminiKey.isNotEmpty && !settings.offlineMode && network.online.value;
+    final local = allowLocal && localAi.llm.available;
+    if (_refining || !settings.refine || (!online && !local)) return 0;
+    final cutoff = elapsed - 20;
+    final batch = pool
+        .where((l) =>
+            l.source == 'sys' &&
+            !l.refined &&
+            l.translated != null &&
+            l.translated != '(lỗi dịch)' &&
+            (everything || l.seconds < cutoff))
+        .take(online ? 15 : 6) // the local model is slower, so it gets smaller batches
+        .toList();
+    if (batch.isEmpty) return 0;
+    _refining = true;
+    try {
+      final items = [for (var i = 0; i < batch.length; i++) RefineItem(i, batch[i].original, batch[i].translated!)];
+      Map<int, RefineResult> result;
+      var by = 'Gemini';
+      if (online) {
+        try {
+          result = await refineLines(settings.geminiKey, settings.geminiModel, items, glossary: settings.glossary);
+        } on Object catch (e) {
+          unawaited(network.check()); // was it the connection? decide online/offline for what follows
+          if (!local) rethrow;
+          refineNote = 'Gemini không dùng được ($e), chuyển sang AI trên máy';
+          notifyListeners();
+          by = 'AI trên máy';
+          result = await refineLocal(localAi.llm, items);
+        }
+      } else {
+        by = 'AI trên máy';
+        result = await refineLocal(localAi.llm, items);
+      }
+      for (final e in result.entries) {
+        if (e.key < 0 || e.key >= batch.length) continue;
+        final l = batch[e.key];
+        l.original = applyGlossary(e.value.original, settings.glossary);
+        l.translated = e.value.translation;
+        l.refined = true;
+      }
+      refineNote = '$by đã tinh chỉnh ${result.length} câu';
+      notifyListeners();
+      return result.length;
+    } on Object catch (e) {
+      refineNote = 'Tinh chỉnh lỗi: $e';
+      notifyListeners();
+      return 0;
+    } finally {
+      _refining = false;
+    }
+  }
+
+  /// After Stop: refine whatever is left, then rewrite the saved file with the improved text.
+  Future<void> _finalRefine(List<Line> sessionLines, String path) async {
+    final canOnline = settings.geminiKey.isNotEmpty && !settings.offlineMode && network.online.value;
+    if (!settings.refine || (!canOnline && !localAi.llm.available)) return;
+    _set('Đang tinh chỉnh bản dịch...');
+    var total = 0;
+    for (var round = 0; round < 8; round++) {
+      final n = await _refineBatch(sessionLines, everything: true, allowLocal: true);
+      if (n == 0) break;
+      total += n;
+    }
+    if (total > 0) {
+      await File(path).writeAsString(transcriptText(sessionLines));
+      _set('Đã lưu bản ghi (đã tinh chỉnh $total câu)');
+    } else if (state == EngineState.idle) {
+      _set('Đã lưu bản ghi');
+    }
+  }
+
+  void togglePause() {
+    if (state != EngineState.running) return;
+    paused = !paused;
+    if (paused) {
+      for (final e in _segmenters.entries) {
+        final seg = e.value.flush();
+        if (seg != null) _enqueue(e.key, seg);
+      }
+    }
+    _set(paused ? 'Đã tạm dừng' : 'Đang nghe...');
+  }
+
+  void _saveDraft() {
+    if (_sessionPath == null || lines.isEmpty) return;
+    File(_sessionPath!).writeAsString(transcriptText(lines)).catchError((Object _) => File(_sessionPath!));
+  }
+
   void _onBlock(String source, Int16List block) {
-    final seg = _segmenters[source]?.feed(block);
+    final segmenter = _segmenters[source];
+    if (segmenter == null) return;
+    if (paused) {
+      levels[source]!.value = 0;
+      return;
+    }
+    final seg = segmenter.feed(block);
+    levels[source]!.value = (segmenter.lastRms / 4000).clamp(0.0, 1.0);
     if (seg != null) _enqueue(source, seg);
   }
 
@@ -128,16 +281,19 @@ class Engine extends ChangeNotifier {
       final original = await _workers[_modelOf[source]]!.transcribe(src.whisperLang, seg.samples);
       lastRecognitionSeconds = sw.elapsedMilliseconds / 1000;
       if (original.isEmpty) return;
-      final line = Line(seg.start, source, original);
+      final text = collapseRepeats(applyGlossary(original, settings.glossary));
+      final line = Line(seg.start, source, text);
       final at = lines.indexWhere((l) => l.seconds > line.seconds);
       lines.insert(at < 0 ? lines.length : at, line);
       notifyListeners();
       // translation runs on its own so the next segment can be recognised meanwhile
-      unawaited(translate(original, src.from, src.to).then((t) {
+      _pendingTranslations++;
+      unawaited(router.translate(line.original, src.from, src.to, offlineOnly: settings.offlineMode).then((t) {
         line.translated = t;
-        notifyListeners();
       }).catchError((Object e) {
         line.translated = '(lỗi dịch)';
+      }).whenComplete(() {
+        _pendingTranslations--;
         notifyListeners();
       }));
     } catch (e) {
@@ -149,28 +305,39 @@ class Engine extends ChangeNotifier {
   Future<void> stop() async {
     if (state != EngineState.running) return;
     _poll?.cancel();
+    _autosave?.cancel();
+    _refineTimer?.cancel();
+    paused = false;
+    for (final l in levels.values) {
+      l.value = 0;
+    }
     await _capture.stop();
     await Future.wait(_chains.values);
     _chains.clear();
-    await Future<void>.delayed(const Duration(milliseconds: 800)); // let last translations land
+    // wait (up to 10 s) for the last translations so the saved file has both languages
+    for (var i = 0; i < 100 && _pendingTranslations > 0; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
     _clock.stop();
     state = EngineState.idle;
     if (lines.isEmpty) return _set('Đã dừng, không có nội dung để lưu');
-    final dir = await recordsDir();
-    final t = DateTime.now();
-    String two(int n) => n.toString().padLeft(2, '0');
-    final file = File('${dir.path}/meeting_${t.year}${two(t.month)}${two(t.day)}_${two(t.hour)}${two(t.minute)}${two(t.second)}.txt');
+    final file = File(_sessionPath!);
     await file.writeAsString(transcriptText(lines));
     lastSavedPath = file.path;
     _set('Đã lưu bản ghi');
+    unawaited(_finalRefine(List.of(lines), file.path));
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    _autosave?.cancel();
+    _refineTimer?.cancel();
     for (final w in _workers.values) {
       w.dispose();
     }
+    localAi.dispose();
+    network.dispose();
     super.dispose();
   }
 }

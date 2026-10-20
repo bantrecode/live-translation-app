@@ -21,6 +21,8 @@ class Segmenter {
   var _silence = 0;
   var _start = 0.0;
   var _lastBlock = Duration.zero;
+  /// RMS of the most recent block, for the level meter.
+  double lastRms = 0;
   final _loudTimes = <double>[]; // seconds at which loud blocks arrived (for echo detection)
 
   double _rms(Int16List b) {
@@ -34,7 +36,8 @@ class Segmenter {
 
   Segment? feed(Int16List block) {
     _lastBlock = _clock.elapsed;
-    final loud = _rms(block) > speechRms;
+    lastRms = _rms(block);
+    final loud = lastRms > speechRms;
     if (loud) {
       final now = _clock.elapsedMilliseconds / 1000;
       _loudTimes.add(now);
@@ -65,6 +68,9 @@ class Segmenter {
 
   /// True if this stream carried loud audio at any point in [from, to] seconds.
   bool wasLoudBetween(double from, double to) => _loudTimes.any((t) => t >= from && t <= to);
+
+  /// Ends the segment in progress (used when pausing, so stale audio is not glued to later speech).
+  Segment? flush() => _active ? _finish() : null;
 
   /// Loopback delivers no data while nothing plays, so also end segments on wall-clock time.
   Segment? pollTimeout() {

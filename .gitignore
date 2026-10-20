@@ -1,1 +1,6 @@
 /_python_version_archive.zip
+# generated offline models, build outputs and tool virtual environments
+offline_models/
+dist/
+tools/.venv-*/
+tools/.build-translator/

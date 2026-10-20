@@ -23,7 +23,9 @@ Future<void> main() async {
     );
   }
   final settings = await Settings.load();
-  runApp(App(settings: settings, engine: Engine(settings)));
+  final engine = Engine(settings);
+  await engine.init();
+  runApp(App(settings: settings, engine: engine));
 }
 
 class App extends StatelessWidget {

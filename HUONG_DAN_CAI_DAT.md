@@ -14,6 +14,16 @@ Không cần card đồ hoạ. Nhận diện chạy bằng CPU.
 
 ---
 
+## Bản cài đầy đủ (kèm mô hình, chạy được khi không có mạng)
+
+Thư mục `dist\LiveTranslation` (khoảng 4,6 GB) gồm app và thư mục `models` bên cạnh `live_translation.exe`:
+`envit5` + `translator` (dịch offline), `llama` + `llm` (AI tóm tắt trên máy), `whisper-*` (nhận diện giọng nói).
+Chép **nguyên thư mục** sang máy cần dùng rồi chạy `live_translation.exe`, không cần cài gì, không cần tải thêm.
+
+- App **ưu tiên trực tuyến** (Google dịch, Gemini) cho chính xác. Mất mạng hoặc Gemini hết lượt thì tự chuyển sang mô hình trên máy.
+- **Cài đặt, mục AI chạy trên máy (offline)** cho biết mô hình nào đã sẵn sàng và có công tắc **Chế độ offline** (chỉ dùng mô hình trên máy, không gửi văn bản đi đâu).
+- Tạo lại bản này: `python tools/prepare_models.py` rồi `./tools/package_windows.ps1` (xem `PHAT_TRIEN.md`).
+
 ## Cách 1 – Chỉ dùng app (không cần cài gì khác)
 
 1. Chép **nguyên thư mục** `lt_app\build\windows\x64\runner\Release` sang máy cần dùng (khoảng 50 MB). Đổi tên thư mục tuỳ ý, ví dụ `LiveTranslation`. Không chép riêng file exe vì nó cần các file DLL và thư mục `data` bên cạnh.
@@ -37,14 +47,16 @@ Chế độ Học chỉ nghe âm thanh hệ thống nên không cần micro.
 
 Tab **Cài đặt → Nhận diện tiếng Anh**:
 - **Nhanh** (`base.en`): máy yếu, tiếng Anh rõ.
-- **Cân bằng** (`small.en`): mặc định.
-- **Chính xác nhất** (`distil-large-v3.5`): giọng Ấn Độ hoặc khó nghe. Chậm hơn, cần máy mạnh.
+- **Cân bằng** (`small.en`).
+- **Chính xác nhất** (`distil-large-v3.5`, mặc định): giọng Ấn Độ hoặc khó nghe. Chậm hơn một chút.
 
 Sau khi đổi, mô hình mới được tải ở lần bấm Bắt đầu kế tiếp. Thanh dưới màn hình hiển thị "Nhận diện ~X giây/câu": nếu số này vượt khoảng 4 giây thì bản dịch sẽ bị trễ, hãy chọn mô hình nhẹ hơn.
 
 ## Tóm tắt bằng AI (tuỳ chọn)
 
-Cần một API key trong **Cài đặt**. Gemini có gói miễn phí:
+Thứ tự: Gemini, Claude, rồi AI chạy trên máy (nếu có). Mỗi bản tóm tắt ghi rõ do AI nào tạo. AI trên máy chậm hơn và kém chính xác hơn Gemini, chỉ là dự phòng.
+
+Cần một API key trong **Cài đặt**. Gemini có gói miễn phí. Key này dùng để tóm tắt và để tự tinh chỉnh bản dịch ở nền (sửa lỗi nhận diện giọng khó, viết bản dịch rõ nghĩa hơn; câu đã sửa có biểu tượng ✨). Gemini chậm (10–30 giây) nên không dùng cho dịch trực tiếp. Lấy key:
 1. Vào https://aistudio.google.com/apikey, đăng nhập Google, bấm **Create API key**.
 2. Dán key vào ô **Gemini API key**.
 3. Ở tab **Bản ghi**, chọn một bản ghi và bấm **Tóm tắt bằng AI**.
