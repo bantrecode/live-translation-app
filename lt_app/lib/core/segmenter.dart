@@ -1,0 +1,93 @@
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'config.dart';
+
+class Segment {
+  Segment(this.samples, this.start);
+  final Int16List samples;
+  final double start;
+}
+
+/// Energy-based voice activity detection for one stream: cuts speech into segments on silence.
+class Segmenter {
+  Segmenter(this._clock, {this.speechRms = 250});
+  final Stopwatch _clock;
+  double speechRms;
+
+  final _preroll = <Int16List>[]; // ~300 ms kept before speech starts
+  var _buf = <Int16List>[];
+  var _active = false;
+  var _silence = 0;
+  var _start = 0.0;
+  var _lastBlock = Duration.zero;
+  final _loudTimes = <double>[]; // seconds at which loud blocks arrived (for echo detection)
+
+  double _rms(Int16List b) {
+    if (b.isEmpty) return 0;
+    var sum = 0.0;
+    for (final v in b) {
+      sum += v * v;
+    }
+    return sqrt(sum / b.length);
+  }
+
+  Segment? feed(Int16List block) {
+    _lastBlock = _clock.elapsed;
+    final loud = _rms(block) > speechRms;
+    if (loud) {
+      final now = _clock.elapsedMilliseconds / 1000;
+      _loudTimes.add(now);
+      while (_loudTimes.isNotEmpty && _loudTimes.first < now - 60) {
+        _loudTimes.removeAt(0);
+      }
+    }
+    if (!_active) {
+      if (loud) {
+        _active = true;
+        _start = _clock.elapsedMilliseconds / 1000;
+        _buf = [..._preroll, block];
+        _silence = 0;
+      } else {
+        _preroll.add(block);
+        if (_preroll.length > 3) _preroll.removeAt(0);
+      }
+      return null;
+    }
+    _buf.add(block);
+    _silence = loud ? 0 : _silence + block.length;
+    final total = _buf.fold<int>(0, (a, b) => a + b.length);
+    if (_silence >= endSilenceSec * sampleRate || total >= maxSegmentSec * sampleRate) {
+      return _finish();
+    }
+    return null;
+  }
+
+  /// True if this stream carried loud audio at any point in [from, to] seconds.
+  bool wasLoudBetween(double from, double to) => _loudTimes.any((t) => t >= from && t <= to);
+
+  /// Loopback delivers no data while nothing plays, so also end segments on wall-clock time.
+  Segment? pollTimeout() {
+    if (_active && (_clock.elapsed - _lastBlock).inMilliseconds > endSilenceSec * 1000) {
+      return _finish();
+    }
+    return null;
+  }
+
+  Segment? _finish() {
+    final total = _buf.fold<int>(0, (a, b) => a + b.length);
+    final audio = Int16List(total);
+    var o = 0;
+    for (final b in _buf) {
+      audio.setRange(o, o + b.length, b);
+      o += b.length;
+    }
+    final speech = total - _silence;
+    final start = _start;
+    _preroll.clear();
+    _buf = [];
+    _active = false;
+    _silence = 0;
+    return speech < minSpeechSec * sampleRate ? null : Segment(audio, start);
+  }
+}
