@@ -51,7 +51,7 @@ Mic (gói record)           -> Segmenter -> Whisper VI -> hiện chữ gốc -> 
 
 ## 4. Giao diện
 
-- **Trực tiếp:** chọn Học (chỉ nghe) hoặc Họp (nghe + nói); bong bóng chat (Đối tác trái, Tôi phải); chữ Việt to, bản gốc nhỏ; chỉnh cỡ chữ, ẩn/hiện bản gốc; nút Bắt đầu/Dừng lớn ở đáy, nút tạm dừng và thanh mức âm lượng; nút phụ đề nổi.
+- **Trực tiếp:** chọn **Học** (chỉ nghe âm thanh máy), **Họp online** (âm thanh máy + micro, nên đeo tai nghe) hoặc **Gặp mặt** (chỉ micro, hai người cùng phòng, tự nhận ra tiếng Anh/Việt); bong bóng chat (Đối tác trái, Tôi phải); chữ Việt to, bản gốc nhỏ; chỉnh cỡ chữ, ẩn/hiện bản gốc; nút Bắt đầu/Dừng lớn ở đáy, nút tạm dừng và thanh mức âm lượng; nút phụ đề nổi.
 - **Phụ đề nổi:** cửa sổ luôn nằm trên Zoom, hiện N dòng Việt gần nhất, kéo để di chuyển. Tuỳ biến trong Cài đặt (có xem trước): màu chữ, màu nền, bộ màu dựng sẵn, cỡ chữ, độ trong suốt, số dòng, chữ đậm, hiện thêm tiếng Anh. Trên thanh phụ đề có nút đổi nhanh bộ màu và chỉnh cỡ chữ.
 - **Bản ghi:** danh sách các lần ghi, xem lại, tóm tắt AI, xuất Markdown/SRT, sao chép, mở thư mục, xoá.
 - **Cài đặt:** chọn mô hình tiếng Anh, giao diện phụ đề nổi, tai nghe (lọc tiếng vọng), từ điển sửa lỗi, độ nhạy tiếng nói, API key tóm tắt.
@@ -120,6 +120,9 @@ Nếu giọng vẫn khó, các hướng tiếp theo: từ điển thuật ngữ/
 - [x] Tiến trình phụ chết cùng app (Windows Job Object, đã kiểm chứng thoát cứng).
 - [ ] Thử tải RAM khi chạy đồng thời Whisper + Qwen.
 - [ ] Thử mô hình AI trên máy tốt hơn Qwen2.5-3B cho tiếng Việt; so sánh envit5 với Google trên nhiều câu hơn.
+- [x] Chế độ Gặp mặt (laptop giữa hai người), ngưỡng micro riêng + thích nghi theo độ ồn, tự khuếch đại, thanh mức decibel, công cụ Kiểm tra micro.
+- [ ] Thử chế độ Gặp mặt với giọng người thật; so sánh các micro (camera Lumens, micro laptop, tai nghe).
+- [ ] Tách hai người nói chồng lên nhau trong cùng một micro (khó, để sau).
 - [ ] Ghép các đoạn ngắn thành câu trước khi dịch.
 - [ ] Nền phụ đề trong suốt riêng (chữ giữ nguyên độ rõ).
 - [x] Nhớ vị trí/kích thước cửa sổ phụ đề giữa các lần mở.

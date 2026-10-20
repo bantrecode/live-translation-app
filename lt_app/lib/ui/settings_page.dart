@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/audio_capture.dart';
 import '../core/engine.dart';
 import '../core/gemini.dart';
+import '../core/segmenter.dart' show levelMeter;
 import '../core/services.dart';
 import 'subtitle_style.dart';
 
@@ -28,11 +29,16 @@ class _SettingsPageState extends State<SettingsPage> {
   late final _claude = TextEditingController(text: widget.settings.anthropicKey);
   late var _model = widget.settings.englishModel;
   late var _rms = widget.settings.speechRms;
+  late var _micRms = widget.settings.micRms;
   late var _headphones = widget.settings.headphones;
 
   Settings get s => widget.settings;
 
   late var _devices = _loadDevices();
+
+  // microphone check: loudest level heard per device id, while the user says a few words
+  Map<String, double>? _micResults;
+  var _micTesting = false;
 
   Future<(List<({String id, String name})>, List<({String id, String name})>)> _loadDevices() async {
     final mics = await AudioCapture.microphones().catchError((_) => <({String id, String name})>[]);
@@ -54,6 +60,68 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// Listens to every microphone for 3 s each so the user can see which one actually hears them.
+  Future<void> _runMicCheck(List<({String id, String name})> mics) async {
+    setState(() {
+      _micTesting = true;
+      _micResults = {};
+    });
+    for (final m in mics) {
+      final level = await AudioCapture.measureMic(m.id, const Duration(seconds: 3)).catchError((_) => -1.0);
+      if (!mounted) return;
+      setState(() => _micResults![m.id] = level);
+    }
+    if (mounted) setState(() => _micTesting = false);
+  }
+
+  Widget _micCheck(List<({String id, String name})> mics) {
+    final cs = Theme.of(context).colorScheme;
+    final busy = widget.engine.state != EngineState.idle;
+    ({String text, Color color}) verdict(double rms) {
+      if (rms < 0) return (text: 'Không mở được', color: cs.error);
+      if (rms < 30) return (text: 'Không có tín hiệu', color: cs.error);
+      if (rms < 120) return (text: 'Rất nhỏ: tăng âm lượng micro trong Windows hoặc lại gần hơn', color: Colors.orange);
+      return (text: 'Tốt', color: Colors.green);
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      FilledButton.tonalIcon(
+        icon: _micTesting
+            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.mic),
+        label: Text(_micTesting ? 'Đang nghe... hãy nói liên tục' : 'Kiểm tra micro (nói thử, mỗi micro nghe 3 giây)'),
+        onPressed: (_micTesting || busy || mics.isEmpty) ? null : () => _runMicCheck(mics),
+      ),
+      if (busy)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text('Dừng ghi âm trước khi kiểm tra micro.', style: TextStyle(color: cs.outline, fontSize: 12)),
+        ),
+      if (_micResults != null)
+        for (final m in mics)
+          if (_micResults!.containsKey(m.id))
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(children: [
+                SizedBox(width: 220, child: Text(m.name, overflow: TextOverflow.ellipsis)),
+                SizedBox(
+                  width: 120,
+                  child: LinearProgressIndicator(value: levelMeter(_micResults![m.id]!), color: verdict(_micResults![m.id]!).color),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(verdict(_micResults![m.id]!).text, style: TextStyle(color: verdict(_micResults![m.id]!).color, fontSize: 12))),
+                TextButton(
+                  onPressed: () {
+                    s.set('micDevice', m.id);
+                    setState(() {});
+                  },
+                  child: Text(s.micDevice == m.id ? 'Đang dùng' : 'Dùng micro này'),
+                ),
+              ]),
+            ),
+    ]);
+  }
+
   Widget _deviceSection() => _section(
         'Thiết bị âm thanh',
         'Mặc định app dùng micro và loa mặc định của Windows. Chọn thiết bị khác nếu bạn nghe bằng tai nghe Bluetooth/HDMI hoặc có nhiều micro. Áp dụng ở lần bấm Bắt đầu kế tiếp.',
@@ -67,6 +135,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 _deviceDropdown('Loa / tai nghe cần nghe (âm thanh Zoom)', speakers, s.speakerDevice, 'speakerDevice'),
                 const SizedBox(height: 12),
                 _deviceDropdown('Micro của bạn (chế độ Họp)', mics, s.micDevice, 'micDevice'),
+                const SizedBox(height: 8),
+                _micCheck(mics),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
@@ -344,6 +414,19 @@ class _SettingsPageState extends State<SettingsPage> {
                   maxLines: 8,
                   decoration: const InputDecoration(hintText: 'jira=Jira\nkubernetes=Kubernetes'),
                   onChanged: (v) => s.set('glossary', v),
+                ),
+              ]),
+          _section('Độ nhạy micro: ${_micRms.round()}',
+              'Dùng cho chế độ Họp online và Gặp mặt. Micro laptop nghe người ở xa rất nhỏ nên mặc định thấp. Bỏ sót lời nói nhỏ → kéo sang trái; nhiễu nền tạo chữ vô nghĩa → kéo sang phải. App còn tự nâng ngưỡng theo độ ồn của phòng và tự khuếch đại tiếng nhỏ trước khi nhận diện.',
+              [
+                Slider(
+                  value: _micRms.clamp(30, 400),
+                  min: 30,
+                  max: 400,
+                  divisions: 37,
+                  label: _micRms.round().toString(),
+                  onChanged: (v) => setState(() => _micRms = v),
+                  onChangeEnd: (v) => s.set('micRms', v),
                 ),
               ]),
           _section('Độ nhạy tiếng nói: ${_rms.round()}', 'Nhiễu nền tạo chữ vô nghĩa → kéo sang phải. Nói nhỏ bị bỏ sót → kéo sang trái.', [

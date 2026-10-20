@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
@@ -35,6 +36,48 @@ class AudioCapture {
     final rec = AudioRecorder();
     try {
       return [for (final d in await rec.listInputDevices()) (id: d.id, name: d.label)];
+    } finally {
+      await rec.dispose();
+    }
+  }
+
+  /// Listens to the microphone [deviceId] ('' = default) for [duration] and returns the loudest 100 ms
+  /// block (int16 RMS). Used by the "check microphone" tool; do not call while recording.
+  static Future<double> measureMic(String deviceId, Duration duration) async {
+    final rec = AudioRecorder();
+    try {
+      InputDevice? device;
+      if (deviceId.isNotEmpty) {
+        for (final d in await rec.listInputDevices()) {
+          if (d.id == deviceId) device = d;
+        }
+      }
+      final stream = await rec.startStream(RecordConfig(
+        encoder: AudioEncoder.pcm16bits,
+        sampleRate: sampleRate,
+        numChannels: 1,
+        device: device,
+      ));
+      var loudest = 0.0;
+      final pending = <int>[]; // bytes carried over so every window is exactly 100 ms
+      final sub = stream.listen((bytes) {
+        pending.addAll(bytes);
+        const window = sampleRate ~/ 10 * 2;
+        while (pending.length >= window) {
+          final block = _pcm16(Uint8List.fromList(pending.sublist(0, window)));
+          pending.removeRange(0, window);
+          var sum = 0.0;
+          for (final v in block) {
+            sum += v * v;
+          }
+          final rms = math.sqrt(sum / block.length);
+          if (rms > loudest) loudest = rms;
+        }
+      });
+      await Future<void>.delayed(duration);
+      await sub.cancel();
+      await rec.stop();
+      return loudest;
     } finally {
       await rec.dispose();
     }

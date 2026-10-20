@@ -19,7 +19,7 @@ class LivePage extends StatefulWidget {
 
 class _LivePageState extends State<LivePage> {
   final _scroll = ScrollController();
-  late var _lecture = widget.settings.lectureMode;
+  late var _mode = widget.settings.mode;
   late var _font = widget.settings.fontSize;
   late var _showOriginal = widget.settings.showOriginal;
   var _follow = true;
@@ -63,8 +63,8 @@ class _LivePageState extends State<LivePage> {
     if (e.state == EngineState.running) {
       await e.stop();
     } else {
-      await widget.settings.set('lectureMode', _lecture);
-      await e.start(lectureMode: _lecture);
+      await widget.settings.set('mode', _mode.name);
+      await e.start(mode: _mode);
     }
   }
 
@@ -85,18 +85,20 @@ class _LivePageState extends State<LivePage> {
     final loading = e.state == EngineState.loading;
     return Column(children: [
       _header(context, running, loading),
-      if (!_lecture && !widget.settings.headphones)
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(color: Colors.amber.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(10)),
-          child: const Text(
-            'Chế độ Họp: nên đeo tai nghe. Nếu dùng loa ngoài, app sẽ bỏ qua micro khi loa đang phát '
+      if (e.micWarning.isNotEmpty)
+        _banner(e.micWarning, Colors.orange, Icons.mic_off),
+      if (_mode == Mode.meeting && !widget.settings.headphones)
+        _banner(
+            'Họp online: nên đeo tai nghe. Nếu dùng loa ngoài, app sẽ bỏ qua micro khi loa đang phát '
             '(vào Cài đặt → bật "đang đeo tai nghe" nếu bạn dùng tai nghe).',
-            style: TextStyle(fontSize: 13),
-          ),
-        ),
+            Colors.amber,
+            Icons.headphones),
+      if (_mode == Mode.faceToFace)
+        _banner(
+            'Gặp mặt: đặt laptop giữa hai người, cách mỗi người khoảng 0,5–1 m, nơi yên tĩnh. '
+            'App nghe cả hai: tiếng Anh của người đối diện (dịch sang Việt) và tiếng Việt của bạn (dịch sang Anh), tự nhận ra ngôn ngữ từng câu.',
+            Colors.blue,
+            Icons.people_alt_outlined),
       Expanded(
         child: Stack(children: [
           e.lines.isEmpty
@@ -125,6 +127,18 @@ class _LivePageState extends State<LivePage> {
     ]);
   }
 
+  Widget _banner(String text, Color color, IconData icon) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(10)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
+        ]),
+      );
+
   Widget _header(BuildContext context, bool running, bool loading) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
@@ -134,22 +148,27 @@ class _LivePageState extends State<LivePage> {
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          SegmentedButton<bool>(
+          SegmentedButton<Mode>(
             showSelectedIcon: false,
             segments: const [
-              ButtonSegment(value: true, icon: Icon(Icons.school_outlined), label: Text('Học')),
-              ButtonSegment(value: false, icon: Icon(Icons.groups_outlined), label: Text('Họp')),
+              ButtonSegment(value: Mode.study, icon: Icon(Icons.school_outlined), label: Text('Học')),
+              ButtonSegment(value: Mode.meeting, icon: Icon(Icons.groups_outlined), label: Text('Họp online')),
+              ButtonSegment(value: Mode.faceToFace, icon: Icon(Icons.people_alt_outlined), label: Text('Gặp mặt')),
             ],
-            selected: {_lecture},
+            selected: {_mode},
             onSelectionChanged: (running || loading)
                 ? null
                 : (s) {
-                    setState(() => _lecture = s.first);
-                    widget.settings.set('lectureMode', s.first); // the floating window starts with the same mode
+                    setState(() => _mode = s.first);
+                    widget.settings.set('mode', s.first.name); // the floating window starts with the same mode
                   },
           ),
           Tooltip(
-            message: _lecture ? 'Chỉ nghe âm thanh Zoom/Teams' : 'Nghe Zoom/Teams và micro của bạn',
+            message: switch (_mode) {
+              Mode.study => 'Học: chỉ nghe âm thanh phát ra từ máy (Zoom, Teams, video)',
+              Mode.meeting => 'Họp online: nghe âm thanh Zoom/Teams và micro của bạn (nên đeo tai nghe)',
+              Mode.faceToFace => 'Gặp mặt: chỉ dùng micro của laptop, nghe cả hai người, tự nhận ra tiếng Anh/Việt',
+            },
             child: Icon(Icons.info_outline, size: 18, color: cs.outline),
           ),
           ValueListenableBuilder<bool>(
@@ -230,8 +249,13 @@ class _LivePageState extends State<LivePage> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Bắt đầu dịch', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
-            step(Icons.headphones, 'Đeo tai nghe để micro không thu lại tiếng loa'),
-            step(Icons.videocam_outlined, 'Mở Zoom / Teams / YouTube'),
+            if (_mode == Mode.faceToFace) ...[
+              step(Icons.laptop_mac, 'Đặt laptop giữa hai người, cách mỗi người 0,5–1 m'),
+              step(Icons.volume_off_outlined, 'Chọn nơi yên tĩnh, tắt nhạc và quạt gió nếu được'),
+            ] else ...[
+              step(Icons.headphones, 'Đeo tai nghe để micro không thu lại tiếng loa'),
+              step(Icons.videocam_outlined, 'Mở Zoom / Teams / YouTube'),
+            ],
             step(Icons.play_circle_outline, 'Bấm nút bên dưới. Tiếng Anh sẽ hiện kèm bản dịch tiếng Việt'),
             step(Icons.picture_in_picture_alt_outlined, 'Dùng phụ đề nổi để đọc ngay trên màn hình Zoom'),
           ]),
@@ -261,7 +285,7 @@ class _LivePageState extends State<LivePage> {
         ),
         const SizedBox(width: 12),
         if (running) ...[
-          _Meters(engine: e, showMic: !_lecture),
+          _Meters(engine: e, showSys: _mode != Mode.faceToFace, showMic: _mode != Mode.study),
           const SizedBox(width: 12),
           IconButton.outlined(
             tooltip: e.paused ? 'Tiếp tục' : 'Tạm dừng',
@@ -286,9 +310,9 @@ class _LivePageState extends State<LivePage> {
 
 /// Two tiny level bars so the user can see that system audio (and the mic) are actually being heard.
 class _Meters extends StatelessWidget {
-  const _Meters({required this.engine, required this.showMic});
+  const _Meters({required this.engine, required this.showSys, required this.showMic});
   final Engine engine;
-  final bool showMic;
+  final bool showSys, showMic;
 
   @override
   Widget build(BuildContext context) {
@@ -308,8 +332,8 @@ class _Meters extends StatelessWidget {
           ),
         ]);
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-      bar('Loa', engine.levels['sys']!, partnerColor),
-      if (showMic) ...[const SizedBox(height: 4), bar('Mic', engine.levels['mic']!, meColor)],
+      if (showSys) bar('Loa', engine.levels['sys']!, partnerColor),
+      if (showMic) ...[if (showSys) const SizedBox(height: 4), bar('Mic', engine.levels['mic']!, meColor)],
     ]);
   }
 }

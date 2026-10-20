@@ -53,6 +53,12 @@ class Engine extends ChangeNotifier {
   var status = 'Sẵn sàng';
   String? lastSavedPath;
   var paused = false;
+  var mode = Mode.study;
+
+  /// Shown when the microphone is on but delivers (almost) no signal, with what to check.
+  var micWarning = '';
+  final _peak = <String, double>{};
+  var _micChecked = false;
 
   /// Input level 0..1 per source, for the meters (separate notifiers so only the meters repaint).
   final levels = {'sys': ValueNotifier<double>(0), 'mic': ValueNotifier<double>(0)};
@@ -83,23 +89,32 @@ class Engine extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> start({required bool lectureMode}) async {
+  Future<void> start({required Mode mode}) async {
     if (state != EngineState.idle) return;
     state = EngineState.loading;
     lines.clear();
     lastSavedPath = null;
     paused = false;
     refineNote = '';
+    micWarning = '';
+    _peak.clear();
+    _micChecked = false;
+    this.mode = mode;
     notifyListeners();
     try {
-      final wanted = lectureMode ? {'sys'} : {'sys', 'mic'};
+      final wanted = switch (mode) {
+        Mode.study => {'sys'},
+        Mode.meeting => {'sys', 'mic'},
+        Mode.faceToFace => {'mic'},
+      };
       _modelOf
         ..clear()
         ..['sys'] = settings.englishModel
         ..['mic'] = vietnameseModel;
       final threads = (Platform.numberOfProcessors ~/ 2).clamp(2, 8);
-      for (final id in wanted) {
-        final model = _modelOf[id]!;
+      // face to face: the multilingual model detects the language, the English model re-reads English
+      final models = <String>{for (final id in wanted) _modelOf[id]!, if (mode == Mode.faceToFace) settings.englishModel};
+      for (final model in models) {
         if (_workers.containsKey(model)) continue;
         final paths = await ModelManager.ensure(model, _set);
         _set('Đang nạp mô hình "$model"...');
@@ -107,7 +122,7 @@ class Engine extends ChangeNotifier {
       }
       // free models that are no longer selected
       _workers.removeWhere((name, w) {
-        final keep = wanted.any((id) => _modelOf[id] == name);
+        final keep = models.contains(name);
         if (!keep) w.dispose();
         return !keep;
       });
@@ -117,7 +132,9 @@ class Engine extends ChangeNotifier {
         ..start();
       _segmenters.clear();
       for (final id in wanted) {
-        _segmenters[id] = Segmenter(_clock, speechRms: settings.speechRms);
+        _segmenters[id] = id == 'mic'
+            ? Segmenter(_clock, speechRms: settings.micRms, adaptive: true)
+            : Segmenter(_clock, speechRms: settings.speechRms);
       }
       final problems = await _capture.start(wanted, _onBlock, micId: settings.micDevice, speakerId: settings.speakerDevice);
       if (problems.length == wanted.length) {
@@ -125,6 +142,7 @@ class Engine extends ChangeNotifier {
         throw Exception(problems.join('\n'));
       }
       _poll = Timer.periodic(const Duration(milliseconds: 100), (_) {
+        _checkMicSignal();
         if (paused) return;
         for (final e in _segmenters.entries) {
           final seg = e.value.pollTimeout();
@@ -248,6 +266,17 @@ class Engine extends ChangeNotifier {
     File(_sessionPath!).writeAsString(transcriptText(lines)).catchError((Object _) => File(_sessionPath!));
   }
 
+  /// After 20 s with the microphone on, warn if it has produced (almost) no signal at all.
+  void _checkMicSignal() {
+    if (mode == Mode.study || _micChecked || elapsed < 20) return;
+    _micChecked = true;
+    if ((_peak['mic'] ?? 0) < 40) {
+      micWarning = 'Chưa nghe thấy tiếng nào từ micro sau 20 giây. Nếu đã có người nói, hãy kiểm tra: dùng Cài đặt → '
+          'Thiết bị âm thanh → "Kiểm tra micro" để xem micro nào có tín hiệu; micro không bị tắt tiếng; âm lượng micro trong Windows; đưa máy lại gần người nói.';
+      notifyListeners();
+    }
+  }
+
   void _onBlock(String source, Int16List block) {
     final segmenter = _segmenters[source];
     if (segmenter == null) return;
@@ -256,7 +285,12 @@ class Engine extends ChangeNotifier {
       return;
     }
     final seg = segmenter.feed(block);
-    levels[source]!.value = (segmenter.lastRms / 4000).clamp(0.0, 1.0);
+    levels[source]!.value = levelMeter(segmenter.lastRms);
+    if (segmenter.lastRms > (_peak[source] ?? 0)) _peak[source] = segmenter.lastRms;
+    if (source == 'mic' && micWarning.isNotEmpty && segmenter.lastRms > 80) {
+      micWarning = ''; // signal appeared
+      notifyListeners();
+    }
     if (seg != null) _enqueue(source, seg);
   }
 
@@ -270,19 +304,35 @@ class Engine extends ChangeNotifier {
 
   void _enqueue(String source, Segment seg) {
     if (_isEcho(source, seg)) return;
+    // a laptop microphone hears people from a distance: bring quiet speech up before recognition
+    if (source == 'mic') seg = Segment(normalizeGain(seg.samples), seg.start);
     final prev = _chains[source] ?? Future.value();
     _chains[source] = prev.then((_) => _process(source, seg));
   }
 
   Future<void> _process(String source, Segment seg) async {
-    final src = sources[source]!;
     try {
       final sw = Stopwatch()..start();
-      final original = await _workers[_modelOf[source]]!.transcribe(src.whisperLang, seg.samples);
+      var sourceId = source; // 'sys' = the other person, 'mic' = me
+      String original;
+      if (mode == Mode.faceToFace && source == 'mic') {
+        // one microphone hears both people: let Whisper tell which language it was
+        final heard = await _workers[vietnameseModel]!.transcribe('', seg.samples);
+        if (heard.text.isEmpty || (heard.lang != 'en' && heard.lang != 'vi')) return; // silence or noise
+        original = heard.text;
+        if (heard.lang == 'en') {
+          sourceId = 'sys';
+          final better = await _workers[settings.englishModel]?.transcribe('en', seg.samples);
+          if (better != null && better.text.isNotEmpty) original = better.text; // the English model is more accurate
+        }
+      } else {
+        original = (await _workers[_modelOf[source]]!.transcribe(sources[source]!.whisperLang, seg.samples)).text;
+      }
       lastRecognitionSeconds = sw.elapsedMilliseconds / 1000;
       if (original.isEmpty) return;
+      final src = sources[sourceId]!;
       final text = collapseRepeats(applyGlossary(original, settings.glossary));
-      final line = Line(seg.start, source, text);
+      final line = Line(seg.start, sourceId, text);
       final at = lines.indexWhere((l) => l.seconds > line.seconds);
       lines.insert(at < 0 ? lines.length : at, line);
       notifyListeners();

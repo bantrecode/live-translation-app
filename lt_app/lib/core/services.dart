@@ -72,6 +72,19 @@ class Settings extends ChangeNotifier {
   String get anthropicKey => _p.getString('anthropicKey') ?? '';
   double get speechRms => _p.getDouble('speechRms') ?? 250;
   bool get lectureMode => _p.getBool('lectureMode') ?? true;
+
+  /// Current activity; falls back to the older study/meeting switch for existing installs.
+  Mode get mode {
+    final v = _p.getString('mode');
+    for (final m in Mode.values) {
+      if (m.name == v) return m;
+    }
+    return lectureMode ? Mode.study : Mode.meeting;
+  }
+
+  /// Minimum loudness (int16 RMS) of microphone speech. Lower than the system-audio value because a
+  /// laptop microphone hears people from a distance, much quieter than digital audio.
+  double get micRms => _p.getDouble('micRms') ?? 100;
   /// Wearing headphones: the microphone cannot hear the speakers, so no echo filtering is needed.
   bool get headphones => _p.getBool('headphones') ?? false;
   /// Lines of `wrong=right` used to fix words Whisper keeps mishearing (names, jargon).

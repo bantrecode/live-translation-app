@@ -32,7 +32,8 @@ void main(List<String> a) {
   final s = r.createStream();
   s.acceptWaveform(samples: wave.samples, sampleRate: wave.sampleRate);
   r.decode(s);
-  print('(${sw.elapsedMilliseconds} ms) ${r.getResult(s).text}');
+  final res = r.getResult(s);
+  print('(${sw.elapsedMilliseconds} ms) lang=${res.lang} text=${res.text}');
   s.free();
   r.free();
 }

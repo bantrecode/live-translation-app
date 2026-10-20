@@ -63,6 +63,22 @@ Cần một API key trong **Cài đặt**. Gemini có gói miễn phí. Key này
 
 ---
 
+## Ba chế độ
+
+| Chế độ | Dùng khi | Nghe gì |
+|---|---|---|
+| **Học** | xem bài giảng, video, nghe Zoom/Teams | chỉ âm thanh phát ra từ máy |
+| **Họp online** | họp Zoom/Teams và bạn cũng nói | âm thanh máy + micro của bạn (nên đeo tai nghe) |
+| **Gặp mặt** | nói chuyện trực tiếp với người nước ngoài, **đặt laptop giữa hai người** | chỉ micro, tự nhận ra tiếng Anh (người đối diện) và tiếng Việt (bạn) |
+
+**Gặp mặt:** đặt laptop giữa hai người, cách mỗi người khoảng 0,5–1 m, nơi yên tĩnh, nói lần lượt. Bản dịch của người đối diện hiện bằng tiếng Việt, lời của bạn hiện kèm bản dịch tiếng Anh.
+
+### Micro nhỏ hoặc không có tín hiệu
+1. Vào **Cài đặt, mục Thiết bị âm thanh, bấm "Kiểm tra micro"** rồi nói liên tục: app nghe lần lượt từng micro 3 giây và cho biết micro nào có tín hiệu ("Không có tín hiệu" / "Rất nhỏ" / "Tốt"). Bấm "Dùng micro này" để chọn.
+2. Nếu đều rất nhỏ: tăng âm lượng micro trong Windows (**Cài đặt, Hệ thống, Âm thanh, Đầu vào**), đưa máy lại gần người nói, hoặc đổi sang micro khác (một số camera hội nghị tự lọc tiếng và khử tiếng vọng nên thu nhỏ).
+3. Cài đặt, **Độ nhạy micro**: kéo sang trái nếu bỏ sót lời nói nhỏ, sang phải nếu nhiễu nền tạo chữ vô nghĩa. App còn tự khuếch đại tiếng nhỏ và tự nâng ngưỡng theo độ ồn của phòng.
+4. Lưu ý khi thử: phát giọng qua loa máy tính **không** phải phép thử đúng cho micro, vì nhiều micro tự khử tiếng loa của chính máy.
+
 ## Dùng khi học Zoom
 
 1. Đeo tai nghe. Nếu là tai nghe Bluetooth, đặt nó làm thiết bị phát mặc định của Windows **trước khi** mở app.

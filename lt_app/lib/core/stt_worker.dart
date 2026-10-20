@@ -14,12 +14,15 @@ class ModelPaths {
 // Phrases Whisper tends to invent on near-silence
 const _hallucinations = {'thank you.', 'thanks for watching.', 'thanks for watching!', 'you', 'bye.'};
 
+/// Recognised text and the language Whisper reported ("en", "vi", ...; relevant when auto-detecting).
+typedef SttResult = ({String text, String lang});
+
 /// Runs Whisper (sherpa-onnx) in a background isolate so the UI never freezes.
 class SttWorker {
   SttWorker._(this._send, this._isolate);
   final SendPort _send;
   final Isolate _isolate;
-  final _pending = <int, Completer<String>>{};
+  final _pending = <int, Completer<SttResult>>{};
   var _nextId = 0;
 
   static Future<SttWorker> start(ModelPaths paths, {int threads = 4}) async {
@@ -34,15 +37,19 @@ class SttWorker {
       if (msg[2] != null) {
         c?.completeError(msg[2] as String);
       } else {
-        c?.complete(msg[1] as String);
+        c?.complete((text: msg[1] as String, lang: _cleanLang(msg[3] as String? ?? '')));
       }
     });
     return worker;
   }
 
-  Future<String> transcribe(String language, Int16List pcm) {
+  /// Whisper may report the language as "en" or "<|en|>".
+  static String _cleanLang(String l) => l.replaceAll('<|', '').replaceAll('|>', '').trim();
+
+  /// [language] "" = let Whisper detect it (the result's lang says what it heard).
+  Future<SttResult> transcribe(String language, Int16List pcm) {
     final id = _nextId++;
-    final c = Completer<String>();
+    final c = Completer<SttResult>();
     _pending[id] = c;
     final f = Float32List(pcm.length);
     for (var i = 0; i < pcm.length; i++) {
@@ -93,11 +100,12 @@ class SttWorker {
         final stream = r.createStream();
         stream.acceptWaveform(samples: samples, sampleRate: sampleRate);
         r.decode(stream);
-        final text = r.getResult(stream).text.trim();
+        final result = r.getResult(stream);
+        final text = result.text.trim();
         stream.free();
-        out.send([id, _hallucinations.contains(text.toLowerCase()) ? '' : text, null]);
+        out.send([id, _hallucinations.contains(text.toLowerCase()) ? '' : text, null, result.lang]);
       } catch (e) {
-        out.send([id, '', e.toString()]);
+        out.send([id, '', e.toString(), '']);
       }
     });
   }

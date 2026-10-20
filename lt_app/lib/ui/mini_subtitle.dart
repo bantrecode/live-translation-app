@@ -108,7 +108,7 @@ class _MiniSubtitleState extends State<MiniSubtitle> {
             Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Row(mainAxisSize: MainAxisSize.min, children: [
                 btn(running ? Icons.stop_circle_outlined : Icons.play_circle_outline, running ? 'Dừng' : 'Bắt đầu', () {
-                  running ? e.stop() : e.start(lectureMode: s.lectureMode);
+                  running ? e.stop() : e.start(mode: s.mode);
                 }),
                 if (running) btn(e.paused ? Icons.play_arrow : Icons.pause, e.paused ? 'Tiếp tục' : 'Tạm dừng', e.togglePause),
               ]),

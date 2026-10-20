@@ -1,6 +1,13 @@
 /// Model used for Vietnamese speech (microphone). English models are chosen in settings.
 const vietnameseModel = 'small';
 
+/// What the user is doing.
+///  - study: only the computer's audio (lectures, videos, calls on speakers) -> Vietnamese subtitles;
+///  - meeting: the computer's audio plus my microphone (online call, headphones on);
+///  - faceToFace: only the microphone, both people in the same room; the language of each sentence is
+///    detected (English -> Vietnamese, Vietnamese -> English).
+enum Mode { study, meeting, faceToFace }
+
 /// One audio source and how it is processed.
 class Source {
   const Source(this.id, this.label, this.whisperLang, this.from, this.to);

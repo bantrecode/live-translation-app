@@ -3,6 +3,28 @@ import 'dart:typed_data';
 
 import 'config.dart';
 
+/// Maps an int16 RMS to 0..1 on a decibel scale (-66 dB..-6 dB), so quiet speech still moves a meter
+/// (a linear scale barely shows it).
+double levelMeter(double rms) => rms <= 1 ? 0 : ((20 * log(rms / 32768) / ln10 + 66) / 60).clamp(0.0, 1.0);
+
+/// Brings quiet speech up to a level Whisper handles well: if the loudest sample is low, amplify (at most
+/// [maxGain] times) towards [target]. Loud audio is returned unchanged.
+Int16List normalizeGain(Int16List samples, {double target = 20000, double maxGain = 8}) {
+  var peak = 0;
+  for (final v in samples) {
+    final a = v < 0 ? -v : v;
+    if (a > peak) peak = a;
+  }
+  if (peak == 0) return samples;
+  final gain = (target / peak).clamp(1.0, maxGain);
+  if (gain < 1.2) return samples;
+  final out = Int16List(samples.length);
+  for (var i = 0; i < samples.length; i++) {
+    out[i] = (samples[i] * gain).round().clamp(-32768, 32767);
+  }
+  return out;
+}
+
 class Segment {
   Segment(this.samples, this.start);
   final Int16List samples;
@@ -11,9 +33,16 @@ class Segment {
 
 /// Energy-based voice activity detection for one stream: cuts speech into segments on silence.
 class Segmenter {
-  Segmenter(this._clock, {this.speechRms = 250});
+  Segmenter(this._clock, {this.speechRms = 250, this.adaptive = false});
   final Stopwatch _clock;
   double speechRms;
+
+  /// Follow the room's noise: the speech threshold rises to 3x the measured background level (never
+  /// above 3x [speechRms]), so a noisy room does not trigger on every sound.
+  final bool adaptive;
+  var _noise = 0.0;
+  static const _warmupBlocks = 8;
+  final _warmup = <double>[];
 
   final _preroll = <Int16List>[]; // ~300 ms kept before speech starts
   var _buf = <Int16List>[];
@@ -37,7 +66,21 @@ class Segmenter {
   Segment? feed(Int16List block) {
     _lastBlock = _clock.elapsed;
     lastRms = _rms(block);
-    final loud = lastRms > speechRms;
+    var threshold = speechRms;
+    if (adaptive) {
+      if (_warmup.length < _warmupBlocks) {
+        // first ~0.8 s: just listen to the room (30th percentile = background even if someone talks a bit)
+        _warmup.add(lastRms);
+        if (_warmup.length == _warmupBlocks) _noise = (List.of(_warmup)..sort())[(_warmupBlocks * 0.3).floor()];
+        _preroll.add(block);
+        if (_preroll.length > 3) _preroll.removeAt(0);
+        return null;
+      }
+      // follow the background: drops quickly when it gets quieter, rises slowly (speech barely moves it)
+      _noise += (lastRms - _noise) * (lastRms < _noise ? 0.3 : 0.01);
+      threshold = (_noise * 3).clamp(speechRms, speechRms * 3);
+    }
+    final loud = lastRms > threshold;
     if (loud) {
       final now = _clock.elapsedMilliseconds / 1000;
       _loudTimes.add(now);

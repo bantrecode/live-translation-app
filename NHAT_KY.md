@@ -210,6 +210,32 @@ Chọn các mục trong kế hoạch có giá trị thực tế nhất mà làm 
 
 **Hạn chế đã biết:** Gemini chậm (10–30 giây mỗi lần gọi trên key này), nên mọi thứ dùng Gemini đều chạy nền. Xếp hạng mô hình là heuristic theo tên; nếu Google đổi cách đặt tên, vẫn chọn tay được trong Cài đặt.
 
+## 2026-10-21 – Chế độ Họp: micro quá nhỏ, và thêm chế độ "Gặp mặt" (laptop đặt giữa hai người)
+
+**Phản hồi:** ở chế độ Họp, micro dường như không có tín hiệu; người dùng muốn đặt laptop giữa hai người và nói chuyện trực tiếp với người nước ngoài nói tiếng Anh.
+
+**Điều tra trên máy này**
+- Micro mặc định là camera hội nghị **Lumens VC-B2U**. Khi im lặng nó trả về im lặng số tuyệt đối (cổng lọc ồn của thiết bị), và khi phát giọng đọc qua loa máy tính thì mic chỉ nghe được khoảng 0,4 giây đầu rồi im (có vẻ thiết bị tự khử tiếng vọng). Vậy **dùng loa của máy để thử micro không phải là phép thử đúng**, và thiết bị này có thể không phải micro tốt nhất để đặt giữa hai người.
+- Ngưỡng nhận tiếng nói là 250 (chọn theo âm thanh số từ loa). Giọng nói qua micro ở xa chỉ khoảng 100–400, nên **nhiều lời bị coi là im lặng**. Thanh mức âm lượng dùng thang tuyến tính nên tiếng nhỏ gần như không nhúc nhích: trông như "không có tín hiệu".
+- Chế độ Họp trước đây ép micro luôn là tiếng Việt, nên không dùng được cho người đối diện nói tiếng Anh.
+
+**Đã sửa và thêm**
+1. **Chế độ "Gặp mặt"** (ba chế độ: Học / Họp online / Gặp mặt): chỉ dùng micro, nghe cả hai người. Whisper tự nhận ra ngôn ngữ từng câu: tiếng Anh thành "Đối tác" (dịch sang Việt, và đọc lại bằng mô hình tiếng Anh chính xác hơn), tiếng Việt thành "Tôi" (dịch sang Anh); ngôn ngữ khác hoặc tiếng ồn thì bỏ qua.
+2. **Ngưỡng riêng cho micro** (mặc định 100, chỉnh trong Cài đặt → Độ nhạy micro) và **ngưỡng tự thích nghi theo độ ồn của phòng**: nghe thử 0,8 giây đầu để biết tiếng nền, rồi nâng ngưỡng lên 3 lần tiếng nền (tối đa 3 lần ngưỡng gốc) để quạt gió hay tiếng ồn đều không bị coi là lời nói; tiếng nền tăng chậm và giảm nhanh.
+3. **Tự khuếch đại tiếng nhỏ** (tối đa 8 lần) trước khi nhận diện.
+4. **Thanh mức âm lượng theo thang decibel**: tiếng nhỏ vẫn thấy được.
+5. **Công cụ "Kiểm tra micro"** (Cài đặt → Thiết bị âm thanh): nghe lần lượt từng micro 3 giây trong lúc bạn nói, hiện thanh mức và kết luận ("Không có tín hiệu" / "Rất nhỏ" / "Tốt"), có nút "Dùng micro này". Giúp tìm ra micro nào thật sự nghe được bạn.
+6. **Cảnh báo tự động**: sau 20 giây ghi mà micro không có tín hiệu nào, hiện hộp cam kèm các bước kiểm tra.
+
+**Kiểm tra**
+- Phân tích tĩnh sạch; **24 unit test đạt** (4 bài mới: tiếng nhỏ bắt được ở ngưỡng micro nhưng không ở ngưỡng loa, tiếng ồn đều bị bỏ qua nhờ ngưỡng thích nghi, khuếch đại không bị méo, thang decibel).
+- **Mô phỏng gặp mặt từ đầu đến cuối** (`tool/face_to_face_check.dart`): câu tiếng Việt, im lặng, rồi câu tiếng Anh, giảm âm lượng xuống 4% (mức đỉnh ~700, tức nhỏ như người ngồi xa): tách đúng 2 câu, nhận đúng ngôn ngữ, đúng người nói, đúng chữ ("Xin chào, tôi muốn hỏi về tiến độ của dự án..." và "Could you please share your screen so that everyone can see the dashboard?"). Ở 1% (đỉnh ~180) thì không nghe được gì: đó là mức gần như không có tín hiệu thật, và công cụ Kiểm tra micro sẽ báo.
+- Build release và bản gói đầy đủ thành công.
+
+**Chưa kiểm tra:** giọng người thật qua micro thật (tôi không thể nói vào micro), công cụ Kiểm tra micro và chế độ Gặp mặt bằng mắt. **Khuyến nghị:** dùng "Kiểm tra micro" trước; nếu camera Lumens cho mức rất nhỏ hoặc không có tín hiệu, thử micro khác (micro laptop, tai nghe) hoặc tăng âm lượng micro trong Windows (Cài đặt → Hệ thống → Âm thanh → Đầu vào).
+
+**Hạn chế:** khi hai người nói chồng lên nhau, cả hai tiếng trộn vào một câu và Whisper chỉ nhận một ngôn ngữ; micro laptop ở xa khó tách người, nên ưu tiên đặt gần và nói lần lượt.
+
 ---
 
 ## Mẫu cho các lần sau
