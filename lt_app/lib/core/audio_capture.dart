@@ -92,7 +92,7 @@ class AudioCapture {
         await _win.invokeMethod('start', speakerId.isEmpty ? null : speakerId);
         _sysRunning = true;
         // the native side buffers; polling keeps threading simple and safe
-        _sysPoll = Timer.periodic(const Duration(milliseconds: 100), (_) async {
+        _sysPoll = Timer.periodic(const Duration(milliseconds: 50), (_) async {
           final data = await _win.invokeMethod<Uint8List>('read');
           if (data != null && data.length >= 2) onBlock('sys', _pcm16(data));
         });

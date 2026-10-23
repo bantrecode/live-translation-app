@@ -69,8 +69,8 @@ class Engine extends ChangeNotifier {
   final _capture = AudioCapture();
   final _clock = Stopwatch();
   final _segmenters = <String, Segmenter>{};
-  final _workers = <String, SttWorker>{}; // model name -> worker
-  final _modelOf = <String, String>{}; // source id -> model name
+  final _workers = <String, SttWorker>{}; // stream id ('sys', 'mic') -> dedicated worker isolate
+  final _activeWorkerModel = <String, String>{}; // stream id -> model name loaded
   final _chains = <String, Future<void>>{}; // per-source order
   Timer? _poll;
   Timer? _autosave;
@@ -87,6 +87,37 @@ class Engine extends ChangeNotifier {
   void _set(String s) {
     status = s;
     notifyListeners();
+  }
+
+  String? _cachedHotwordsPath;
+  Future<String> _ensureHotwordsFile() async {
+    if (_cachedHotwordsPath != null && File(_cachedHotwordsPath!).existsSync()) {
+      return _cachedHotwordsPath!;
+    }
+    final dir = await recordsDir();
+    final file = File('${dir.path}/hotwords_vi_en.txt');
+    if (!file.existsSync() || file.lengthSync() == 0) {
+      await file.writeAsString(
+        'hello\n'
+        'xin chào\n'
+        'thank you\n'
+        'cảm ơn\n'
+        'yes\n'
+        'no\n'
+        'vâng\n'
+        'dạ\n'
+        'đúng rồi\n',
+      );
+    }
+    _cachedHotwordsPath = file.path.replaceAll(r'\', '/');
+    return _cachedHotwordsPath!;
+  }
+
+  static bool _hasVietnameseDiacritics(String text) {
+    return RegExp(
+      r'[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]',
+      caseSensitive: false,
+    ).hasMatch(text);
   }
 
   Future<void> start({required Mode mode}) async {
@@ -107,41 +138,89 @@ class Engine extends ChangeNotifier {
         Mode.meeting => {'sys', 'mic'},
         Mode.faceToFace => {'mic'},
       };
-      _modelOf
-        ..clear()
-        ..['sys'] = settings.englishModel
-        ..['mic'] = vietnameseModel;
-      final threads = (Platform.numberOfProcessors ~/ 2).clamp(2, 8);
-      // face to face: the multilingual model detects the language, the English model re-reads English
-      final models = <String>{for (final id in wanted) _modelOf[id]!, if (mode == Mode.faceToFace) settings.englishModel};
-      for (final model in models) {
-        if (_workers.containsKey(model)) continue;
-        final paths = await ModelManager.ensure(model, _set);
-        _set('Đang nạp mô hình "$model"...');
-        _workers[model] = await SttWorker.start(paths, threads: threads);
-      }
-      // free models that are no longer selected
-      _workers.removeWhere((name, w) {
-        final keep = models.contains(name);
-        if (!keep) w.dispose();
+
+      final threads = (Platform.numberOfProcessors - 1).clamp(4, 8);
+
+      // Clean up workers no longer needed
+      _workers.removeWhere((id, w) {
+        final keep = wanted.contains(id);
+        if (!keep) {
+          w.dispose();
+          _activeWorkerModel.remove(id);
+        }
         return !keep;
       });
+
+      // Spawn separate dedicated worker isolates for each stream
+      for (final id in wanted) {
+        final model = id == 'sys' ? settings.englishModel : vietnameseModel;
+        if (_workers.containsKey(id) && _activeWorkerModel[id] == model) {
+          continue; // reuse existing worker isolate if model matches
+        }
+        _workers[id]?.dispose();
+        _workers.remove(id);
+
+        final label = id == 'sys' ? 'Loa ($model)' : 'Mic ($model)';
+        _set('Đang nạp mô hình cho $label...');
+        final paths = await ModelManager.ensure(model, _set);
+        _workers[id] = await SttWorker.start(paths, threads: threads);
+        _activeWorkerModel[id] = model;
+      }
 
       _clock
         ..reset()
         ..start();
+      final fast = settings.fastResponse;
       _segmenters.clear();
       for (final id in wanted) {
-        _segmenters[id] = id == 'mic'
-            ? Segmenter(_clock, speechRms: settings.micRms, adaptive: true)
-            : Segmenter(_clock, speechRms: settings.speechRms);
+        if (mode == Mode.faceToFace) {
+          // Chế độ Gặp mặt: 1 mic giữa 2 người, hội thoại trực tiếp liên tục.
+          _segmenters[id] = Segmenter(
+            _clock,
+            speechRms: settings.micRms,
+            adaptive: true,
+            endSilenceSec: fast ? 0.6 : 1.0, // 600ms (chế độ phản hồi nhanh) hoặc 1000ms
+            minSpeechSec: fast ? 0.5 : 0.8,
+            maxSegmentSec: 12.0,
+          );
+        } else if (mode == Mode.meeting) {
+          // Chế độ Họp Online: Kênh Loa và Mic hoàn toàn độc lập
+          _segmenters[id] = id == 'mic'
+              ? Segmenter(
+                  _clock,
+                  speechRms: settings.micRms,
+                  adaptive: true,
+                  endSilenceSec: fast ? 0.5 : 0.8, // 500ms dứt lời cắt dịch ngay
+                  minSpeechSec: fast ? 0.35 : 0.5,
+                  maxSegmentSec: 10.0,
+                )
+              : Segmenter(
+                  _clock,
+                  speechRms: settings.speechRms,
+                  adaptive: false,
+                  endSilenceSec: fast ? 0.45 : 0.8, // 450ms Loa ngắt là dịch liền tức thì
+                  minSpeechSec: fast ? 0.3 : 0.4,
+                  maxSegmentSec: 10.0,
+                );
+        } else {
+          // Chế độ Học (chỉ Loa sys)
+          _segmenters[id] = Segmenter(
+            _clock,
+            speechRms: settings.speechRms,
+            adaptive: false,
+            endSilenceSec: fast ? 0.45 : 0.8,
+            minSpeechSec: fast ? 0.3 : 0.4,
+            maxSegmentSec: 10.0,
+          );
+        }
       }
+
       final problems = await _capture.start(wanted, _onBlock, micId: settings.micDevice, speakerId: settings.speakerDevice);
       if (problems.length == wanted.length) {
         await _capture.stop();
         throw Exception(problems.join('\n'));
       }
-      _poll = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      _poll = Timer.periodic(const Duration(milliseconds: 40), (_) {
         _checkMicSignal();
         if (paused) return;
         for (final e in _segmenters.entries) {
@@ -313,21 +392,58 @@ class Engine extends ChangeNotifier {
   Future<void> _process(String source, Segment seg) async {
     try {
       final sw = Stopwatch()..start();
-      var sourceId = source; // 'sys' = the other person, 'mic' = me
+      var sourceId = source; // 'sys' = đối tác, 'mic' = tôi
       String original;
-      if (mode == Mode.faceToFace && source == 'mic') {
-        // one microphone hears both people: let Whisper tell which language it was
-        final heard = await _workers[vietnameseModel]!.transcribe('', seg.samples);
-        if (heard.text.isEmpty || (heard.lang != 'en' && heard.lang != 'vi')) return; // silence or noise
+
+      if (mode == Mode.faceToFace) {
+        // Chế độ Gặp mặt: 1 mic thu xen kẽ cả 2 người
+        // Bắt buộc dùng model đa ngôn ngữ (small multilingual)
+        // Cấu hình --language='' (trống) nhằm kích hoạt khả năng tự nhận diện Anh/Việt
+        // Kèm prompt mồi "hello xin chào thank you cảm ơn" và hotwords để định hướng tập trung 2 ngôn ngữ Anh - Việt
+        final hotwordsPath = await _ensureHotwordsFile();
+        const prompt = 'hello xin chào thank you cảm ơn';
+        final heard = await _workers['mic']!.transcribe(
+          '',
+          seg.samples,
+          hotwordsFile: hotwordsPath,
+          prompt: prompt,
+        );
+
+        if (heard.text.isEmpty) return; // im lặng hoặc hallucination
+
+        var detectedLang = heard.lang.toLowerCase();
+        // Kiểm tra thực tế xem văn bản có dấu tiếng Việt không (tránh lỗi nhận nhầm sang en)
+        if (_hasVietnameseDiacritics(heard.text)) {
+          detectedLang = 'vi';
+        }
+
+        if (detectedLang == 'en') {
+          sourceId = 'sys'; // Đối tác nói tiếng Anh -> dịch sang tiếng Việt
+        } else {
+          sourceId = 'mic'; // Người dùng nói tiếng Việt -> dịch sang tiếng Anh
+        }
         original = heard.text;
-        if (heard.lang == 'en') {
+      } else if (mode == Mode.meeting) {
+        // Chế độ Họp Online: Cách ly tuyệt đối cấu hình và Isolate theo từng kênh
+        // Tuyệt đối KHÔNG để chế độ tự động nhận diện ngôn ngữ (auto).
+        // - Kênh Loa (sys): Ép cứng model chuyên Tiếng Anh với --language=en
+        // - Kênh Mic (mic): Ép cứng model đa ngôn ngữ với --language=vi
+        if (source == 'sys') {
           sourceId = 'sys';
-          final better = await _workers[settings.englishModel]?.transcribe('en', seg.samples);
-          if (better != null && better.text.isNotEmpty) original = better.text; // the English model is more accurate
+          final result = await _workers['sys']!.transcribe('en', seg.samples);
+          original = result.text;
+        } else {
+          sourceId = 'mic';
+          final result = await _workers['mic']!.transcribe('vi', seg.samples);
+          original = result.text;
         }
       } else {
-        original = (await _workers[_modelOf[source]]!.transcribe(sources[source]!.whisperLang, seg.samples)).text;
+        // Chế độ Học (chỉ Loa sys): Ép cứng Tiếng Anh --language=en
+        sourceId = 'sys';
+        final result = await _workers['sys']!.transcribe('en', seg.samples);
+        original = result.text;
       }
+
       lastRecognitionSeconds = sw.elapsedMilliseconds / 1000;
       if (original.isEmpty) return;
       final src = sources[sourceId]!;
@@ -336,6 +452,7 @@ class Engine extends ChangeNotifier {
       final at = lines.indexWhere((l) => l.seconds > line.seconds);
       lines.insert(at < 0 ? lines.length : at, line);
       notifyListeners();
+
       // translation runs on its own so the next segment can be recognised meanwhile
       _pendingTranslations++;
       unawaited(router.translate(line.original, src.from, src.to, offlineOnly: settings.offlineMode).then((t) {

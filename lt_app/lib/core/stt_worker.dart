@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -47,7 +48,14 @@ class SttWorker {
   static String _cleanLang(String l) => l.replaceAll('<|', '').replaceAll('|>', '').trim();
 
   /// [language] "" = let Whisper detect it (the result's lang says what it heard).
-  Future<SttResult> transcribe(String language, Int16List pcm) {
+  /// [hotwordsFile] path to a text file with phrases to boost.
+  /// [prompt] optional text prompt to steer Whisper towards specific languages/context.
+  Future<SttResult> transcribe(
+    String language,
+    Int16List pcm, {
+    String hotwordsFile = '',
+    String prompt = '',
+  }) {
     final id = _nextId++;
     final c = Completer<SttResult>();
     _pending[id] = c;
@@ -55,7 +63,7 @@ class SttWorker {
     for (var i = 0; i < pcm.length; i++) {
       f[i] = pcm[i] / 32768.0;
     }
-    _send.send([id, language, TransferableTypedData.fromList([f])]);
+    _send.send([id, language, TransferableTypedData.fromList([f]), hotwordsFile, prompt]);
     // if the isolate ever dies, fail instead of hanging the whole pipeline (and the Stop button)
     return c.future.timeout(const Duration(seconds: 90), onTimeout: () {
       _pending.remove(id);
@@ -74,8 +82,9 @@ class SttWorker {
     final inbox = ReceivePort();
     out.send(inbox.sendPort);
 
-    sherpa.OfflineRecognizer recognizerFor(String lang) =>
-        recognizers.putIfAbsent(lang, () {
+    sherpa.OfflineRecognizer recognizerFor(String lang, String hotwords) =>
+        recognizers.putIfAbsent('$lang|$hotwords', () {
+          final validHotwords = (hotwords.isNotEmpty && File(hotwords).existsSync()) ? hotwords : '';
           return sherpa.OfflineRecognizer(sherpa.OfflineRecognizerConfig(
             model: sherpa.OfflineModelConfig(
               whisper: sherpa.OfflineWhisperModelConfig(
@@ -88,6 +97,8 @@ class SttWorker {
               numThreads: threads,
               debug: false,
             ),
+            hotwordsFile: validHotwords,
+            hotwordsScore: 2.0,
           ));
         });
 
@@ -95,9 +106,19 @@ class SttWorker {
       final msg = m as List;
       final id = msg[0] as int;
       try {
+        final lang = msg[1] as String;
         final samples = (msg[2] as TransferableTypedData).materialize().asFloat32List();
-        final r = recognizerFor(msg[1] as String);
+        final hotwords = msg.length > 3 ? (msg[3] as String? ?? '') : '';
+        final prompt = msg.length > 4 ? (msg[4] as String? ?? '') : '';
+
+        final r = recognizerFor(lang, hotwords);
         final stream = r.createStream();
+        if (prompt.isNotEmpty) {
+          try {
+            stream.setOption(key: 'prompt', value: prompt);
+            stream.setOption(key: 'initial_prompt', value: prompt);
+          } catch (_) {}
+        }
         stream.acceptWaveform(samples: samples, sampleRate: sampleRate);
         r.decode(stream);
         final result = r.getResult(stream);

@@ -6,13 +6,16 @@ import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../core/engine.dart';
+import '../core/screen_ocr.dart';
 import '../core/services.dart';
 import 'live_page.dart';
 import 'mini_subtitle.dart';
+import 'ocr_overlay.dart';
 import 'records_page.dart';
 import 'settings_page.dart';
 
-/// App shell: navigation (rail on wide windows, bottom bar on narrow ones) and the compact subtitle mode.
+/// App shell: navigation (rail on wide windows, bottom bar on narrow ones),
+/// the compact subtitle mode, and the transparent OCR Chat overlay.
 class Home extends StatefulWidget {
   const Home({super.key, required this.settings, required this.engine});
   final Settings settings;
@@ -24,11 +27,13 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> with WindowListener {
   var _tab = 0;
   var _mini = false;
-  Rect? _mainRect; // main window position/size, restored when leaving the subtitle window
+  var _ocrOverlay = false;
+  ScreenOcrController? _ocrController;
+  Rect? _mainRect; // main window position/size, restored when leaving floating modes
 
-  // On exit, stop the offline helper processes (translator, llama-server) so they do not keep
-  // holding RAM after the window is closed.
+  // On exit, stop helper processes and OCR timer so they do not keep holding resources.
   late final _lifecycle = AppLifecycleListener(onExitRequested: () async {
+    _ocrController?.dispose();
     widget.engine.dispose();
     return AppExitResponse.exit;
   });
@@ -43,25 +48,29 @@ class _HomeState extends State<Home> with WindowListener {
   @override
   void dispose() {
     if (Platform.isWindows) windowManager.removeListener(this);
+    _ocrController?.dispose();
     _lifecycle.dispose();
     super.dispose();
   }
 
-  // remember where the user put the subtitle window
+  // remember where the user put the floating windows
   @override
-  void onWindowMoved() => _saveMini();
+  void onWindowMoved() => _saveFloatingBounds();
 
   @override
-  void onWindowResized() => _saveMini();
+  void onWindowResized() => _saveFloatingBounds();
 
-  Future<void> _saveMini() async {
-    if (!_mini) return;
-    final r = await windowManager.getBounds();
-    await widget.settings.set('miniRect', '${r.left},${r.top},${r.width},${r.height}');
+  Future<void> _saveFloatingBounds() async {
+    if (_mini) {
+      final r = await windowManager.getBounds();
+      await widget.settings.set('miniRect', '${r.left},${r.top},${r.width},${r.height}');
+    } else if (_ocrOverlay) {
+      final r = await windowManager.getBounds();
+      await widget.settings.set('ocrRect', '${r.left},${r.top},${r.width},${r.height}');
+    }
   }
 
-  /// True if the centre of [r] is on one of the connected screens (a saved spot may belong to a monitor
-  /// that is no longer attached).
+  /// True if the centre of [r] is on one of the connected screens.
   Future<bool> _onScreen(Rect r) async {
     for (final d in await screenRetriever.getAllDisplays()) {
       final p = d.visiblePosition ?? Offset.zero;
@@ -72,11 +81,14 @@ class _HomeState extends State<Home> with WindowListener {
   }
 
   Future<void> _setMini(bool on) async {
-    if (Platform.isWindows && on) _mainRect = await windowManager.getBounds();
+    if (Platform.isWindows && on && !_mini && !_ocrOverlay) {
+      _mainRect = await windowManager.getBounds();
+    }
     setState(() => _mini = on);
     if (!Platform.isWindows) return;
     await windowManager.setAlwaysOnTop(on);
-    await windowManager.setOpacity(on ? widget.settings.subOpacity : 1);
+    await windowManager.setOpacity(1.0);
+    await windowManager.setBackgroundColor(on ? Colors.transparent : const Color(0xFFFFFFFF));
     if (on) {
       final saved = widget.settings.miniRect;
       final usable = saved != null && await _onScreen(saved);
@@ -89,8 +101,39 @@ class _HomeState extends State<Home> with WindowListener {
     }
   }
 
+  Future<void> _setOcrOverlay(bool on) async {
+    if (Platform.isWindows && on && !_mini && !_ocrOverlay) {
+      _mainRect = await windowManager.getBounds();
+    }
+    _ocrController ??= ScreenOcrController(translator: widget.engine.router.translate);
+    setState(() => _ocrOverlay = on);
+    if (!Platform.isWindows) return;
+
+    await windowManager.setAlwaysOnTop(on);
+    await windowManager.setOpacity(1.0);
+    await windowManager.setBackgroundColor(on ? Colors.transparent : const Color(0xFFFFFFFF));
+
+    if (on) {
+      final saved = widget.settings.ocrRect;
+      final usable = saved != null && await _onScreen(saved);
+      await windowManager.setSize(usable ? saved.size : const Size(960, 460));
+      if (usable) await windowManager.setPosition(saved.topLeft);
+    } else {
+      _ocrController?.stopScanning();
+      final main = _mainRect;
+      await windowManager.setSize(main?.size ?? const Size(1100, 760));
+      if (main != null) await windowManager.setPosition(main.topLeft);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_ocrOverlay && _ocrController != null) {
+      return OcrOverlayPage(
+        controller: _ocrController!,
+        onClose: () => _setOcrOverlay(false),
+      );
+    }
     if (_mini) {
       return MiniSubtitle(
         engine: widget.engine,
@@ -99,11 +142,16 @@ class _HomeState extends State<Home> with WindowListener {
       );
     }
     final pages = [
-      LivePage(settings: widget.settings, engine: widget.engine, onMini: () => _setMini(true)),
+      LivePage(
+        settings: widget.settings,
+        engine: widget.engine,
+        onMini: () => _setMini(true),
+        onOcr: () => _setOcrOverlay(true),
+      ),
       RecordsPage(settings: widget.settings, engine: widget.engine),
       SettingsPage(settings: widget.settings, engine: widget.engine),
     ];
-    const items = [
+    final items = [
       (Icons.mic_none, Icons.mic, 'Trực tiếp'),
       (Icons.history, Icons.history, 'Bản ghi'),
       (Icons.settings_outlined, Icons.settings, 'Cài đặt'),
@@ -121,6 +169,21 @@ class _HomeState extends State<Home> with WindowListener {
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Icon(Icons.translate, size: 32, color: Theme.of(context).colorScheme.primary),
               ),
+              trailing: Platform.isWindows
+                  ? Expanded(
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: IconButton.filledTonal(
+                            tooltip: 'Dịch ô chat Teams/Zoom (OCR)',
+                            icon: const Icon(Icons.crop_free),
+                            onPressed: () => _setOcrOverlay(true),
+                          ),
+                        ),
+                      ),
+                    )
+                  : null,
               destinations: [
                 for (final i in items)
                   NavigationRailDestination(icon: Icon(i.$1), selectedIcon: Icon(i.$2), label: Text(i.$3)),

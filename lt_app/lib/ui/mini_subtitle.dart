@@ -1,4 +1,4 @@
-import 'dart:io';
+
 
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
@@ -33,7 +33,7 @@ class _MiniSubtitleState extends State<MiniSubtitle> {
   }
 
   void _onSettings() {
-    if (Platform.isWindows) windowManager.setOpacity(s.subOpacity);
+    // Opacity is applied to the background colour (per-pixel alpha), not the whole
     _rebuild();
   }
 
@@ -92,7 +92,7 @@ class _MiniSubtitleState extends State<MiniSubtitle> {
         IconButton(color: dim, tooltip: tip, icon: Icon(i, size: 20), onPressed: f, visualDensity: VisualDensity.compact);
 
     return Scaffold(
-      backgroundColor: Color(s.subBgColor),
+      backgroundColor: Color(s.subBgColor).withValues(alpha: s.subOpacity),
       body: DragToMoveArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 8, 6, 8),

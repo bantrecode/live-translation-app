@@ -87,6 +87,8 @@ class Settings extends ChangeNotifier {
   double get micRms => _p.getDouble('micRms') ?? 100;
   /// Wearing headphones: the microphone cannot hear the speakers, so no echo filtering is needed.
   bool get headphones => _p.getBool('headphones') ?? false;
+  /// Low-latency response: cuts segments after ~0.45s of silence instead of 1.0s, translating almost immediately.
+  bool get fastResponse => _p.getBool('fastResponse') ?? true;
   /// Lines of `wrong=right` used to fix words Whisper keeps mishearing (names, jargon).
   String get glossary => _p.getString('glossary') ?? '';
   /// Gemini model for summaries and refinement. The -latest alias survives model retirements.
@@ -104,6 +106,13 @@ class Settings extends ChangeNotifier {
   /// Last position and size of the floating subtitle window (x, y, width, height).
   Rect? get miniRect {
     final v = _p.getString('miniRect')?.split(',').map(double.tryParse).toList();
+    if (v == null || v.length != 4 || v.contains(null)) return null;
+    return Rect.fromLTWH(v[0]!, v[1]!, v[2]!, v[3]!);
+  }
+
+  /// Last position and size of the OCR overlay window (x, y, width, height).
+  Rect? get ocrRect {
+    final v = _p.getString('ocrRect')?.split(',').map(double.tryParse).toList();
     if (v == null || v.length != 4 || v.contains(null)) return null;
     return Rect.fromLTWH(v[0]!, v[1]!, v[2]!, v[3]!);
   }

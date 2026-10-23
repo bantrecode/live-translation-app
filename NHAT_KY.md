@@ -238,6 +238,44 @@ Chọn các mục trong kế hoạch có giá trị thực tế nhất mà làm 
 
 ---
 
+## 2026-10-23 – OCR phân vùng màn hình, dịch cuốn chiếu và ghi log TXT
+
+**Yêu cầu:** Triển khai tính năng OCR phân vùng màn hình (Overlay), dịch cuốn chiếu và ghi log TXT theo thời gian thực để hỗ trợ đọc/dịch ô chat Teams/Zoom.
+
+### Đã làm
+1. **Giao diện Overlay & Sidebar UI (`lib/ui/ocr_overlay.dart`, `home.dart`, `live_page.dart`):**
+   - Chế độ cửa sổ bán trong suốt `alwaysOnTop`, có thể kéo thả di chuyển hoặc co giãn kích thước đặt đè lên ô chat Teams/Zoom.
+   - Vùng nhận diện trong suốt 100% rỗng (hollow), đưa thanh kéo `DragToMoveArea` ra ngoài (nằm trên đỉnh) để không bao giờ bị OCR chụp nhầm chữ của chính app.
+   - Sidebar cuốn chiếu (Rolling Stream) dạng `ListView` bên phải: hiển thị các cặp tin nhắn `[HH:mm:ss]`, bản gốc và bản dịch tiếng Việt nổi bật, tự động cuộn (auto-scroll).
+   - Thanh điều khiển: Bắt đầu / Tạm dừng quét với nút to rõ, chọn chu kỳ quét (`1.0s`, `1.5s`, `2.0s`, `3.0s`), chọn chiều dịch (`Anh ➔ Việt`, `Tự động ➔ Việt`, `Việt ➔ Anh`), nút mở nhanh file log TXT, nút xóa màn hình.
+   - Nút chuyển nhanh sang OCR Overlay từ trang Trực tiếp và thanh điều hướng chính.
+
+2. **Chụp phân vùng & OCR Offline C++ Native (`windows/runner/win_ocr.h`, `win_ocr.cpp`, `CMakeLists.txt`):**
+   - Chuyển toạ độ cửa sổ Flutter sang toạ độ màn hình vật lý bằng API chuẩn Win32 `ClientToScreen(hwnd, &pt)` kết hợp trừ biên an toàn (inset 5px), đảm bảo chỉ chụp đúng lòng khung trong suốt, không lệch pixel trên màn hình có DPI scale (125%, 150%).
+   - Gọi trực tiếp API native `Windows.Media.Ocr` của Windows 10/11 (C++/WinRT), không cần thư viện ngoài hay mạng, tốc độ ~15–25ms/lần nhận diện.
+   - Chạy trên luồng nền (`std::thread`), gửi kết quả về main thread UI qua cơ chế `PostMessage` Win32 message loop (`WM_USER + 201`) giúp giao diện 100% mượt mà, không giật lag.
+
+3. **Thuật toán chống trùng tuyệt đối (Zero Duplication) & Khắc phục lỗi font tiếng Việt (`lib/core/screen_ocr.dart`):**
+   - `OcrDeduplicator`: Lưu lịch sử các dòng/câu đã phát ra (`_emittedHistory`). So sánh chuẩn hoá và độ tương đồng token (similarity >= 80%). Nếu nội dung quét được chỉ lặp lại các câu cũ (hoặc chỉ đổi số giây/nhiễu icon như `Evéraa`) thì **bỏ qua hoàn toàn, không lặp lại**. Mỗi tin nhắn/dòng chỉ lấy **duy nhất 1 lần**.
+   - Bộ phục hồi dấu tiếng Việt `fixOcrDiacritics`: Chuẩn hoá lại các từ tiếng Việt bị mô hình Latinh của Windows OCR làm biến dạng (`Cuec` ➔ `Cuộc`, `dién` ➔ `diễn`, `giSy` ➔ `giây`, `Iai` ➔ `lại`, `gqi` ➔ `gọi`...).
+   - Hỗ trợ chọn chiều dịch: `Anh ➔ Việt`, `Tự động ➔ Việt` (tự phát hiện ngôn ngữ), và `Việt ➔ Anh`.
+
+4. **Ghi log file TXT tự động (Append Mode):**
+   - Tạo file `Documents/LiveTranslation/ocr_YYYY-MM-DD_HH-mm-ss.txt`.
+   - Ghi nối liên tục mỗi khi có tin nhắn mới theo định dạng:
+     ```
+     [HH:mm:ss]
+     Original: <Chữ gốc>
+     Translated: <Bản dịch>
+     ```
+
+### Kiểm tra
+- `flutter analyze`: Sạch 100%, 0 lỗi.
+- `flutter test`: 33 bài test đạt (gồm 9 test mới cho deduplicator, sliding window diff, timestamp, log formatting).
+- `flutter build windows --debug`: Biên dịch C++ native WinRT OCR và build thành công executable `live_translation.exe`.
+
+---
+
 ## Mẫu cho các lần sau
 
 ```

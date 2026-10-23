@@ -9,7 +9,8 @@ import '../core/services.dart';
 import 'theme.dart';
 
 class LivePage extends StatefulWidget {
-  const LivePage({super.key, required this.settings, required this.engine, required this.onMini});
+  const LivePage({super.key, required this.settings, required this.engine, required this.onMini, this.onOcr});
+  final VoidCallback? onOcr;
   final Settings settings;
   final Engine engine;
   final VoidCallback onMini;
@@ -217,6 +218,12 @@ class _LivePageState extends State<LivePage> {
               tooltip: 'Phụ đề nổi trên Zoom',
               icon: const Icon(Icons.picture_in_picture_alt_outlined),
               onPressed: widget.onMini,
+            ),
+            if (widget.onOcr != null)
+              IconButton.filledTonal(
+                tooltip: 'Dịch ô chat Teams/Zoom (OCR Màn hình)',
+                icon: const Icon(Icons.crop_free),
+                onPressed: widget.onOcr,
             ),
         ],
       ),

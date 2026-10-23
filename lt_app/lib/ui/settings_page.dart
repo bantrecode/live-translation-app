@@ -31,6 +31,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late var _rms = widget.settings.speechRms;
   late var _micRms = widget.settings.micRms;
   late var _headphones = widget.settings.headphones;
+  late var _fastResponse = widget.settings.fastResponse;
 
   Settings get s => widget.settings;
 
@@ -389,7 +390,20 @@ class _SettingsPageState extends State<SettingsPage> {
           ListenableBuilder(listenable: s, builder: (_, _) => _offlineSection(context)),
           ListenableBuilder(listenable: s, builder: (_, _) => _subtitleSection(context)),
           _deviceSection(),
-          _section('Chế độ Họp', null, [
+          _section('Tốc độ phản hồi & Chế độ Họp', null, [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Dịch siêu tốc (Phản hồi tức thì)'),
+              subtitle: const Text(
+                  'Cắt và dịch ngay sau ~450ms khi vừa dứt lời thay vì phải đợi 1 giây im lặng. '
+                  'Giúp hội thoại mượt mà, nói xong là có bản dịch ngay lập tức.'),
+              value: _fastResponse,
+              onChanged: (v) {
+                setState(() => _fastResponse = v);
+                s.set('fastResponse', v);
+              },
+            ),
+            const Divider(),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Tôi đang đeo tai nghe'),

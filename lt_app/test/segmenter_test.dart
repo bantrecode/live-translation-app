@@ -40,4 +40,52 @@ void main() {
     expect(seg.wasLoudBetween(now - 0.5, now + 0.5), isTrue);
     expect(seg.wasLoudBetween(now + 5, now + 6), isFalse);
   });
+
+  test('respects custom endSilenceSec (1000ms delay prevents premature cutting)', () {
+    final clock = Stopwatch()..start();
+    // 10 blocks of 1600 samples = 1 second. Each block is 100ms.
+    final seg = Segmenter(clock, endSilenceSec: 1.0, minSpeechSec: 0.5);
+    final speech = Int16List.fromList(List.filled(1600, 3000));
+    final silence = Int16List(1600);
+
+    // Feed 8 blocks of speech (0.8s)
+    for (var i = 0; i < 8; i++) {
+      seg.feed(speech);
+    }
+
+    // Feed 8 blocks of silence (0.8s) -> with endSilenceSec = 1.0, this should NOT finish yet
+    Segment? cut;
+    for (var i = 0; i < 8; i++) {
+      final s = seg.feed(silence);
+      if (s != null) cut = s;
+    }
+    expect(cut, isNull, reason: '0.8s of silence should not cut when endSilenceSec is 1.0s');
+
+    // Feed 2 more blocks of silence (total 1.0s) -> now it should cut
+    for (var i = 0; i < 2; i++) {
+      final s = seg.feed(silence);
+      if (s != null) cut = s;
+    }
+    expect(cut, isNotNull, reason: '1.0s of silence should cut');
+  });
+
+  test('respects custom minSpeechSec (0.8s filters out short utterances in face-to-face)', () {
+    final clock = Stopwatch()..start();
+    final seg = Segmenter(clock, endSilenceSec: 0.8, minSpeechSec: 0.8);
+    final speech = Int16List.fromList(List.filled(1600, 3000));
+    final silence = Int16List(1600);
+
+    // Feed 5 blocks of speech (0.5s speech)
+    for (var i = 0; i < 5; i++) {
+      seg.feed(speech);
+    }
+    // Feed 10 blocks of silence (1.0s silence)
+    Segment? cut;
+    for (var i = 0; i < 10; i++) {
+      final s = seg.feed(silence);
+      if (s != null) cut = s;
+    }
+    // Speech was 0.5s < minSpeechSec 0.8s -> should be discarded
+    expect(cut, isNull);
+  });
 }

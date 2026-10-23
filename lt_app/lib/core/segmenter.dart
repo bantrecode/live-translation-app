@@ -31,15 +31,34 @@ class Segment {
   final double start;
 }
 
-/// Energy-based voice activity detection for one stream: cuts speech into segments on silence.
+/// Energy-based voice activity detection (VAD) for one stream: cuts speech into segments on silence.
 class Segmenter {
-  Segmenter(this._clock, {this.speechRms = 250, this.adaptive = false});
+  Segmenter(
+    this._clock, {
+    this.speechRms = 250,
+    this.adaptive = false,
+    this.endSilenceSec = 0.8,
+    this.minSpeechSec = 0.4,
+    this.maxSegmentSec = 10.0,
+  });
+
   final Stopwatch _clock;
   double speechRms;
 
   /// Follow the room's noise: the speech threshold rises to 3x the measured background level (never
   /// above 3x [speechRms]), so a noisy room does not trigger on every sound.
   final bool adaptive;
+
+  /// Silence duration in seconds required to cut and finalize a sentence segment.
+  /// (Độ trễ im lặng VAD, e.g. 0.8s - 1.0s).
+  final double endSilenceSec;
+
+  /// Minimum speech duration in seconds to accept as a valid utterance (avoids tiny noise fragments).
+  final double minSpeechSec;
+
+  /// Maximum duration in seconds for one continuous segment before forcing a cut.
+  final double maxSegmentSec;
+
   var _noise = 0.0;
   static const _warmupBlocks = 8;
   final _warmup = <double>[];

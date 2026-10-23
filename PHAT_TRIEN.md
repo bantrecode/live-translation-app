@@ -115,6 +115,7 @@ Nếu giọng vẫn khó, các hướng tiếp theo: từ điển thuật ngữ/
 - [x] Phụ đề nổi tuỳ biến màu chữ / màu nền / cỡ chữ / độ trong suốt.
 - [x] Chống chữ lặp vô tận của Whisper; chống treo khi nhận diện lỗi; lưu đủ bản dịch khi dừng.
 - [x] Tinh chỉnh nền bằng Gemini (sửa lỗi nhận diện + dịch rõ nghĩa); sửa lỗi tóm tắt do tên mô hình bị ngưng.
+- [x] OCR phân vùng màn hình (Windows.Media.Ocr C++ native), khung overlay đè ô chat Teams/Zoom, dịch cuốn chiếu và ghi log file TXT.
 - [ ] Đo độ chính xác với đoạn giọng Ấn thật (cần mẫu âm thanh).
 - [x] AI chạy trên máy: dịch envit5, tóm tắt/tinh chỉnh bằng Qwen, chế độ offline, bộ cài kèm mô hình.
 - [x] Tiến trình phụ chết cùng app (Windows Job Object, đã kiểm chứng thoát cứng).
