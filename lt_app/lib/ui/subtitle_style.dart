@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 /// Ready-made text/background colour pairs for the floating subtitle window.
 class SubtitlePreset {

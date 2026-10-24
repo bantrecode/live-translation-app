@@ -142,10 +142,11 @@ class _LivePageState extends State<LivePage> {
 
   Widget _header(BuildContext context, bool running, bool loading) {
     final cs = Theme.of(context).colorScheme;
+    final isDesktop = Platform.isWindows;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
       child: Wrap(
-        spacing: 12,
+        spacing: 10,
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
@@ -161,14 +162,14 @@ class _LivePageState extends State<LivePage> {
                 ? null
                 : (s) {
                     setState(() => _mode = s.first);
-                    widget.settings.set('mode', s.first.name); // the floating window starts with the same mode
+                    widget.settings.set('mode', s.first.name);
                   },
           ),
           Tooltip(
             message: switch (_mode) {
-              Mode.study => 'Học: chỉ nghe âm thanh phát ra từ máy (Zoom, Teams, video)',
-              Mode.meeting => 'Họp online: nghe âm thanh Zoom/Teams và micro của bạn (nên đeo tai nghe)',
-              Mode.faceToFace => 'Gặp mặt: chỉ dùng micro của laptop, nghe cả hai người, tự nhận ra tiếng Anh/Việt',
+              Mode.study => 'Học: nghe âm thanh bài giảng/video (Zoom, Teams, YouTube)',
+              Mode.meeting => 'Họp online: nghe âm thanh hội thoại và micro của bạn',
+              Mode.faceToFace => 'Gặp mặt: đặt điện thoại giữa hai người, tự nhận diện tiếng Anh/Việt',
             },
             child: Icon(Icons.info_outline, size: 18, color: cs.outline),
           ),
@@ -181,7 +182,7 @@ class _LivePageState extends State<LivePage> {
                     ? 'Chế độ offline: chỉ dùng mô hình trên máy'
                     : online
                         ? 'Có mạng: dịch bằng Google, tinh chỉnh bằng Gemini'
-                        : 'Không có mạng: tự dùng mô hình trên máy (dịch envit5, AI tóm tắt)',
+                        : 'Không có mạng: tự dùng mô hình ngoại tuyến (Google ML Kit / envit5)',
                 child: Chip(
                   visualDensity: VisualDensity.compact,
                   avatar: Icon(offline ? Icons.cloud_off : Icons.cloud_done_outlined, size: 16),
@@ -200,7 +201,7 @@ class _LivePageState extends State<LivePage> {
                 Text('Đang nghe  $_clock', style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600)),
               ]),
             ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
           IconButton(tooltip: 'Giảm cỡ chữ', icon: const Icon(Icons.text_decrease), onPressed: () => _setFont(_font - 2)),
           IconButton(tooltip: 'Tăng cỡ chữ', icon: const Icon(Icons.text_increase), onPressed: () => _setFont(_font + 2)),
           IconButton(
@@ -213,7 +214,7 @@ class _LivePageState extends State<LivePage> {
               widget.settings.set('showOriginal', _showOriginal);
             },
           ),
-          if (Platform.isWindows)
+          if (isDesktop) ...[
             IconButton.filledTonal(
               tooltip: 'Phụ đề nổi trên Zoom',
               icon: const Icon(Icons.picture_in_picture_alt_outlined),
@@ -224,7 +225,8 @@ class _LivePageState extends State<LivePage> {
                 tooltip: 'Dịch ô chat Teams/Zoom (OCR Màn hình)',
                 icon: const Icon(Icons.crop_free),
                 onPressed: widget.onOcr,
-            ),
+              ),
+          ],
         ],
       ),
     );
@@ -232,6 +234,7 @@ class _LivePageState extends State<LivePage> {
 
   Widget _empty(BuildContext context, bool running, bool loading) {
     final cs = Theme.of(context).colorScheme;
+    final isDesktop = Platform.isWindows;
     if (running || loading) {
       return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -243,35 +246,42 @@ class _LivePageState extends State<LivePage> {
     }
     Widget step(IconData i, String t) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Icon(i, size: 20, color: cs.primary),
             const SizedBox(width: 10),
-            Text(t),
+            Expanded(child: Text(t, style: const TextStyle(fontSize: 13.5, height: 1.3))),
           ]),
         );
     return Center(
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Bắt đầu dịch', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            if (_mode == Mode.faceToFace) ...[
-              step(Icons.laptop_mac, 'Đặt laptop giữa hai người, cách mỗi người 0,5–1 m'),
-              step(Icons.volume_off_outlined, 'Chọn nơi yên tĩnh, tắt nhạc và quạt gió nếu được'),
-            ] else ...[
-              step(Icons.headphones, 'Đeo tai nghe để micro không thu lại tiếng loa'),
-              step(Icons.videocam_outlined, 'Mở Zoom / Teams / YouTube'),
-            ],
-            step(Icons.play_circle_outline, 'Bấm nút bên dưới. Tiếng Anh sẽ hiện kèm bản dịch tiếng Việt'),
-            step(Icons.picture_in_picture_alt_outlined, 'Dùng phụ đề nổi để đọc ngay trên màn hình Zoom'),
-          ]),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 480),
+        margin: const EdgeInsets.symmetric(horizontal: 16),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Bắt đầu dịch', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 12),
+              if (_mode == Mode.faceToFace) ...[
+                step(isDesktop ? Icons.laptop_mac : Icons.phone_android, isDesktop ? 'Đặt laptop giữa hai người, cách mỗi người 0,5–1 m' : 'Đặt điện thoại giữa hai người, cách 0,5–1 m'),
+                step(Icons.volume_off_outlined, 'Chọn nơi yên tĩnh, tắt nhạc và quạt gió nếu được'),
+                step(Icons.translate, 'App tự động nghe hai chiều: Anh dịch sang Việt và Việt dịch sang Anh'),
+              ] else ...[
+                step(isDesktop ? Icons.headphones : Icons.mic, isDesktop ? 'Đeo tai nghe để micro không thu lại tiếng loa' : 'Đặt điện thoại gần người nói hoặc nguồn âm thanh'),
+                step(isDesktop ? Icons.videocam_outlined : Icons.translate, isDesktop ? 'Mở bài giảng Zoom / Teams / YouTube' : 'Ứng dụng sẽ nhận diện giọng nói và dịch trực tiếp'),
+              ],
+              step(Icons.play_circle_outline, 'Bấm "Bắt đầu" bên dưới để dịch thời gian thực'),
+              if (isDesktop)
+                step(Icons.picture_in_picture_alt_outlined, 'Dùng phụ đề nổi để đọc ngay trên màn hình Zoom'),
+            ]),
+          ),
         ),
       ),
     );
   }
 
   Widget _controls(BuildContext context, bool running, bool loading, ColorScheme cs) {
+    final isDesktop = Platform.isWindows;
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
       decoration: BoxDecoration(color: cs.surface, border: Border(top: BorderSide(color: cs.outlineVariant))),
@@ -292,7 +302,7 @@ class _LivePageState extends State<LivePage> {
         ),
         const SizedBox(width: 12),
         if (running) ...[
-          _Meters(engine: e, showSys: _mode != Mode.faceToFace, showMic: _mode != Mode.study),
+          _Meters(engine: e, showSys: isDesktop && _mode != Mode.faceToFace, showMic: _mode != Mode.study),
           const SizedBox(width: 12),
           IconButton.outlined(
             tooltip: e.paused ? 'Tiếp tục' : 'Tạm dừng',
@@ -307,7 +317,7 @@ class _LivePageState extends State<LivePage> {
             style: running ? FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError) : null,
             onPressed: loading ? null : _toggle,
             icon: Icon(running ? Icons.stop_rounded : Icons.mic),
-            label: Text(loading ? 'Đang chuẩn bị...' : running ? 'Dừng & lưu' : 'Bắt đầu', style: const TextStyle(fontSize: 16)),
+            label: Text(loading ? 'Chuẩn bị...' : running ? 'Dừng' : 'Bắt đầu', style: const TextStyle(fontSize: 16)),
           ),
         ),
       ]),

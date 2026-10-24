@@ -62,20 +62,34 @@ String collapseRepeats(String text) {
 
 class Settings extends ChangeNotifier {
   Settings(this._p);
-  final SharedPreferences _p;
+  final SharedPreferences? _p;
+  final Map<String, Object> _fallback = {};
 
-  static Future<Settings> load() async => Settings(await SharedPreferences.getInstance());
+  static Future<Settings> load() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      return Settings(p);
+    } catch (e) {
+      debugPrint('SharedPreferences init warning: $e, using in-memory settings');
+      return Settings(null);
+    }
+  }
+
+  String? _getString(String k) => _p != null ? _p.getString(k) : _fallback[k] as String?;
+  double? _getDouble(String k) => _p != null ? _p.getDouble(k) : _fallback[k] as double?;
+  bool? _getBool(String k) => _p != null ? _p.getBool(k) : _fallback[k] as bool?;
+  int? _getInt(String k) => _p != null ? _p.getInt(k) : _fallback[k] as int?;
 
   /// Whisper model for English speech (the other side).
-  String get englishModel => _p.getString('englishModel') ?? 'distil-large-v3.5';
-  String get geminiKey => _p.getString('geminiKey') ?? '';
-  String get anthropicKey => _p.getString('anthropicKey') ?? '';
-  double get speechRms => _p.getDouble('speechRms') ?? 250;
-  bool get lectureMode => _p.getBool('lectureMode') ?? true;
+  String get englishModel => _getString('englishModel') ?? 'distil-large-v3.5';
+  String get geminiKey => _getString('geminiKey') ?? '';
+  String get anthropicKey => _getString('anthropicKey') ?? '';
+  double get speechRms => _getDouble('speechRms') ?? 250;
+  bool get lectureMode => _getBool('lectureMode') ?? true;
 
   /// Current activity; falls back to the older study/meeting switch for existing installs.
   Mode get mode {
-    final v = _p.getString('mode');
+    final v = _getString('mode');
     for (final m in Mode.values) {
       if (m.name == v) return m;
     }
@@ -84,75 +98,80 @@ class Settings extends ChangeNotifier {
 
   /// Minimum loudness (int16 RMS) of microphone speech. Lower than the system-audio value because a
   /// laptop microphone hears people from a distance, much quieter than digital audio.
-  double get micRms => _p.getDouble('micRms') ?? 50;
+  double get micRms => _getDouble('micRms') ?? 50;
 
   /// Software gain multiplier for microphone input (1.0 = raw, 1.5x, 2.0x, 3.0x).
-  double get micGain => _p.getDouble('micGain') ?? 2.0;
+  double get micGain => _getDouble('micGain') ?? 2.0;
   set micGain(double v) => set('micGain', v);
   /// Wearing headphones: the microphone cannot hear the speakers, so no echo filtering is needed.
-  bool get headphones => _p.getBool('headphones') ?? false;
+  bool get headphones => _getBool('headphones') ?? false;
   /// Low-latency response: cuts segments after ~0.45s of silence instead of 1.0s, translating almost immediately.
-  bool get fastResponse => _p.getBool('fastResponse') ?? true;
+  bool get fastResponse => _getBool('fastResponse') ?? true;
   /// Merges short adjacent fragments of the same speaker into one coherent sentence before translating.
-  bool get stitchSentences => _p.getBool('stitchSentences') ?? true;
+  bool get stitchSentences => _getBool('stitchSentences') ?? true;
   /// Lines of `wrong=right` used to fix words Whisper keeps mishearing (names, jargon).
-  String get glossary => _p.getString('glossary') ?? '';
+  String get glossary => _getString('glossary') ?? '';
   /// Gemini model for summaries and refinement. The -latest alias survives model retirements.
-  String get geminiModel => _p.getString('geminiModel') ?? 'auto';
+  String get geminiModel => _getString('geminiModel') ?? 'auto';
   /// Background pass that corrects recognition errors and polishes the translation with Gemini.
-  bool get refine => _p.getBool('refine') ?? true;
+  bool get refine => _getBool('refine') ?? true;
   /// Offline mode: never call Google/Gemini/Claude; use the models on this computer only.
-  bool get offlineMode => _p.getBool('offlineMode') ?? false;
+  bool get offlineMode => _getBool('offlineMode') ?? false;
 
   /// Local AI provider: 'builtin' (bundled llama.cpp + GGUF) or 'custom' (Ollama / LM Studio / local server).
-  String get localAiProvider => _p.getString('localAiProvider') ?? 'builtin';
+  String get localAiProvider => _getString('localAiProvider') ?? 'builtin';
 
   /// Custom OpenAI-compatible endpoint for local LLMs (e.g. http://127.0.0.1:11434/v1 for Ollama).
-  String get customLlmEndpoint => _p.getString('customLlmEndpoint') ?? 'http://127.0.0.1:11434/v1';
+  String get customLlmEndpoint => _getString('customLlmEndpoint') ?? 'http://127.0.0.1:11434/v1';
 
   /// Custom model name for Ollama / LM Studio (e.g. qwen2.5:7b, qwen2.5:3b, llama3.2).
-  String get customLlmModel => _p.getString('customLlmModel') ?? 'qwen2.5:7b';
+  String get customLlmModel => _getString('customLlmModel') ?? 'qwen2.5:7b';
 
   /// Optional API key for custom endpoint (usually empty for Ollama).
-  String get customLlmApiKey => _p.getString('customLlmApiKey') ?? '';
+  String get customLlmApiKey => _getString('customLlmApiKey') ?? '';
 
   /// Hardware recommendation profile: '8gb', '16gb', '32gb'.
-  String get hardwareProfile => _p.getString('hardwareProfile') ?? '16gb';
+  String get hardwareProfile => _getString('hardwareProfile') ?? '16gb';
   /// Chosen capture devices; empty means the Windows default.
-  String get micDevice => _p.getString('micDevice') ?? '';
-  String get speakerDevice => _p.getString('speakerDevice') ?? '';
-  double get fontSize => _p.getDouble('fontSize') ?? 20;
-  bool get showOriginal => _p.getBool('showOriginal') ?? true;
+  String get micDevice => _getString('micDevice') ?? '';
+  String get speakerDevice => _getString('speakerDevice') ?? '';
+  double get fontSize => _getDouble('fontSize') ?? 20;
+  bool get showOriginal => _getBool('showOriginal') ?? true;
 
   /// Last position and size of the floating subtitle window (x, y, width, height).
   Rect? get miniRect {
-    final v = _p.getString('miniRect')?.split(',').map(double.tryParse).toList();
+    final v = _getString('miniRect')?.split(',').map(double.tryParse).toList();
     if (v == null || v.length != 4 || v.contains(null)) return null;
     return Rect.fromLTWH(v[0]!, v[1]!, v[2]!, v[3]!);
   }
 
   /// Last position and size of the OCR overlay window (x, y, width, height).
   Rect? get ocrRect {
-    final v = _p.getString('ocrRect')?.split(',').map(double.tryParse).toList();
+    final v = _getString('ocrRect')?.split(',').map(double.tryParse).toList();
     if (v == null || v.length != 4 || v.contains(null)) return null;
     return Rect.fromLTWH(v[0]!, v[1]!, v[2]!, v[3]!);
   }
 
   // Floating subtitle window (shown over Zoom/Teams)
-  int get subTextColor => _p.getInt('subTextColor') ?? 0xFFFFFFFF;
-  int get subBgColor => _p.getInt('subBgColor') ?? 0xFF111111;
+  int get subTextColor => _getInt('subTextColor') ?? 0xFFFFFFFF;
+  int get subBgColor => _getInt('subBgColor') ?? 0xFF111111;
   /// Opacity of the whole subtitle window, 0.3..1.
-  double get subOpacity => _p.getDouble('subOpacity') ?? 0.92;
-  double get subFont => _p.getDouble('subFont') ?? 26;
-  bool get subBold => _p.getBool('subBold') ?? true;
-  bool get subShowEnglish => _p.getBool('subShowEnglish') ?? false;
-  int get subLines => _p.getInt('subLines') ?? 3;
+  double get subOpacity => _getDouble('subOpacity') ?? 0.92;
+  double get subFont => _getDouble('subFont') ?? 26;
+  bool get subBold => _getBool('subBold') ?? true;
+  bool get subShowEnglish => _getBool('subShowEnglish') ?? false;
+  int get subLines => _getInt('subLines') ?? 3;
 
   Future<void> set(String key, Object value) async {
-    if (value is String) await _p.setString(key, value);
-    if (value is double) await _p.setDouble(key, value);
-    if (value is bool) await _p.setBool(key, value);
-    if (value is int) await _p.setInt(key, value);
+    _fallback[key] = value;
+    if (_p != null) {
+      try {
+        if (value is String) await _p.setString(key, value);
+        if (value is double) await _p.setDouble(key, value);
+        if (value is bool) await _p.setBool(key, value);
+        if (value is int) await _p.setInt(key, value);
+      } catch (_) {}
+    }
     notifyListeners();
   }
 }

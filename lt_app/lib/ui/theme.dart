@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 const partnerColor = Color(0xFF3949AB); // the other side
 const meColor = Color(0xFF00897B); // me

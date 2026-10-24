@@ -111,6 +111,7 @@ Nếu giọng vẫn khó, các hướng tiếp theo: từ điển thuật ngữ/
 - [x] Dịch vụ Kotlin thu mic + AudioPlaybackCapture (Android 10+, kênh lt/android_audio), tách luồng mic và playback sys tương tự Windows.
 - [x] Tối ưu hóa mô hình Whisper nhỏ (base.en / small) cho Android: Cấu hình sherpa_onnx NDK arm64-v8a và package record PCM16 sẵn sàng chạy mượt trên điện thoại.
 - [x] Bố cục một cột, thanh điều hướng dưới (NavigationBar Material 3) tự động thích ứng trên màn hình dọc điện thoại, hỗ trợ tóm tắt AI đa mô hình (Gemini/Claude) khi có mạng.
+- [x] Tích hợp trực tiếp công cụ biên dịch Android SDK & OpenJDK 17 vào môi trường máy tính (`D:\dev\`); xuất bản thành công gói Release APK: [LiveTranslation_v1.0.0.apk](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0.apk) (170.7 MB).
 
 ### Windows
 - [x] Tạm dừng / tiếp tục; tự lưu bản nháp mỗi 30 giây để không mất khi app sập.

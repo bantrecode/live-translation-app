@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/engine.dart';
@@ -11,21 +13,51 @@ import 'ui/theme.dart';
 bool get isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  if (isDesktop) {
-    await windowManager.ensureInitialized();
-    await windowManager.waitUntilReadyToShow(
-      const WindowOptions(size: Size(1100, 760), minimumSize: Size(420, 140), title: 'Live Translation'),
-      () async {
-        await windowManager.show();
-        await windowManager.focus();
-      },
-    );
-  }
-  final settings = await Settings.load();
-  final engine = Engine(settings);
-  await engine.init();
-  runApp(App(settings: settings, engine: engine));
+  runZonedGuarded(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+
+    FlutterError.onError = (details) {
+      FlutterError.presentError(details);
+      debugPrint('Flutter Error: ${details.exceptionAsString()}');
+    };
+
+    if (isDesktop) {
+      try {
+        await windowManager.ensureInitialized();
+        await windowManager.waitUntilReadyToShow(
+          const WindowOptions(size: Size(1100, 760), minimumSize: Size(420, 140), title: 'Live Translation'),
+          () async {
+            await windowManager.show();
+            await windowManager.focus();
+          },
+        );
+      } catch (e) {
+        debugPrint('WindowManager init warning: $e');
+      }
+    }
+
+    // Auto-request microphone permission on mobile devices
+    if (!isDesktop) {
+      try {
+        unawaited(Permission.microphone.request());
+      } catch (e) {
+        debugPrint('Microphone permission request error: $e');
+      }
+    }
+
+    final settings = await Settings.load();
+    final engine = Engine(settings);
+
+    try {
+      await engine.init();
+    } catch (e) {
+      debugPrint('Engine init warning: $e');
+    }
+
+    runApp(App(settings: settings, engine: engine));
+  }, (error, stack) {
+    debugPrint('Uncaught async error: $error\n$stack');
+  });
 }
 
 class App extends StatelessWidget {

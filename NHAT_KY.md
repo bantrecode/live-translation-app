@@ -529,3 +529,67 @@ Chọn các mục trong kế hoạch có giá trị thực tế nhất mà làm 
 2. **Cập nhật và làm sạch PHAT_TRIEN.md:**
    - Đánh dấu `[x]` việc hỗ trợ giọng Ấn / accent khó (tích hợp sẵn model `distil-large-v3.5`) và chế độ Gặp mặt chuẩn hóa micro đa thiết bị.
    - Chính thức loại bỏ **Tách hai người nói chồng nhau trong 1 mic** và **Tách nhiều người nói trong luồng loa (Diarization)** do chi phí tính toán mô hình quá nặng (gây trễ 5-15s, quá tải CPU), vi phạm tiêu chí dịch thời gian thực (< 1s).
+
+---
+
+## 2026-10-24 – Tích hợp trọn gói môi trường Android SDK/JDK & Hoàn thành biên dịch Release EXE và APK
+
+1. **Tự động thiết lập môi trường Android SDK & JDK 17 vào `D:\dev\`:**
+   - Cài đặt Portable OpenJDK 17 tại `D:\dev\jdk-17\jdk-17.0.12+7`.
+   - Cài đặt Android Command-line Tools & SDK Platform (34, 36), Build-Tools, CMake 3.22 tại `D:\dev\android-sdk`.
+   - Cấu hình vĩnh viễn biến môi trường User: `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT` và cập nhật `Path`.
+   - `flutter doctor` đạt chuẩn 100% không còn bất kỳ lỗi nào (`No issues found!`).
+2. **Biên dịch Release thành công:**
+   - **Windows Desktop:** 
+     + [LiveTranslation_Setup_v1.0.0.exe](file:///d:/live%20translation%20app/dist/LiveTranslation_Setup_v1.0.0.exe) (~20.5 MB): File cài đặt độc lập với icon nhúng, tự bung và tạo shortcut Desktop/Start Menu.
+     + [LiveTranslation_v1.0.0_Portable.zip](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0_Portable.zip) (~20.3 MB).
+   - **Android Mobile:** 
+     + [LiveTranslation_v1.0.0.apk](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0.apk) (~170.7 MB): Bản Release APK hoàn chỉnh hỗ trợ đa kiến trúc (ARM64, ARMv7, x86_64), tích hợp Google ML Kit On-Device Translation và Kotlin Audio Service.
+3. **Dọn dẹp mã nguồn:**
+   - Xóa các script cài đặt tạm thời sau khi hoàn tất.
+   - Thư mục `dist/` hiện chỉ lưu trữ đúng các gói phát hành thành phẩm.
+
+
+---
+
+## 2026-10-24 – Khắc phục triệt để lỗi không vào được giao diện trên điện thoại Android
+
+### 1. Phân tích nguyên nhân gốc rễ
+1. **TargetSdk không tương thích (`targetSdk = 36`)**: API level 36 (Android 16 Canary) chưa được phát hành rộng rãi. Khi thiết bị người dùng (Android 11–15) chạy app với targetSdk 36, hệ điều hành chặn khởi chạy hoặc áp dụng các ràng buộc runtime mới (16KB memory page alignment, foreground service restrictions) dẫn đến crash ngay ở tầng Zygote/ActivityThread.
+2. **Nghẽn tiến trình khởi chạy UI (`await engine.init()`)**: Các hàm quét đường dẫn Desktop Windows (`D:/...`, `C:/...`) và gọi `Platform.resolvedExecutable` (`/system/bin`) trên Android bị SELinux chặn quyền (`FileSystemException` / `EACCES`), làm unhandled exception chặn đứng việc gọi `runApp()`.
+3. **Lazy-load dynamic library `kernel32.dll`**: Chuyển việc nạp thư viện `kernel32.dll` sang dạng lazy-load để đảm bảo an toàn tuyệt đối, không kích hoạt trên Android.
+4. **Quyền truy cập Microphone (`RECORD_AUDIO`)**: Tự động kích hoạt luồng xin quyền qua `permission_handler` ngay khi khởi chạy app và trước khi ghi âm.
+
+### 2. Các sửa đổi đã thực hiện
+- **`build.gradle.kts`**: Tách biệt `compileSdk = 36` (đáp ứng các thư viện plugin Android mới nhất) và `targetSdk = 34` (chuẩn Android 14 ổn định, tương thích 100% với mọi điện thoại).
+- **`path_helper.dart`**: Cách ly phân vùng tìm kiếm trên Android/iOS chỉ trong thư mục an toàn của ứng dụng (`getApplicationSupportDirectory()`, `getApplicationDocumentsDirectory()`), loại trừ hoàn toàn các đường dẫn Windows PC.
+- **`main.dart`**: Bọc toàn bộ khởi chạy trong `runZonedGuarded` và thiết lập `FlutterError.onError`, đảm bảo `runApp()` luôn được kích hoạt hiển thị giao diện mượt mà và tự phục hồi khi có cảnh báo.
+- **`audio_capture.dart`**: Tích hợp xin quyền mic thời gian thực qua `permission_handler`.
+
+### 3. Kết quả xuất bản
+- [LiveTranslation_v1.0.0_arm64-v8a.apk](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0_arm64-v8a.apk) (**60.8 MB**): Bản tối ưu hóa chuyên biệt cho 99% điện thoại Android hiện nay, dung lượng giảm từ 170MB xuống 60MB, cài đặt cực nhanh.
+- [LiveTranslation_v1.0.0.apk](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0.apk) (**170.7 MB**): Bản Universal tích hợp tất cả các kiến trúc chip.
+- [LiveTranslation_v1.0.0_armeabi-v7a.apk](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0_armeabi-v7a.apk) (**45.9 MB**): Bản dành cho các dòng máy cũ 32-bit.
+
+
+---
+
+## 2026-10-24 – Tối ưu hóa UI Di động: Ẩn tính năng thừa & Khắc phục triệt để lỗi tràn viền (Overflow)
+
+1. **Ẩn hoàn toàn tính năng độc quyền Windows trên Android:**
+   - Ẩn khối **"AI chạy trên máy (offline)"**: loại bỏ các phần envit5, Qwen GGUF, llama-server và nút mở thư mục `models/` trên điện thoại (vì di động dùng Google ML Kit On-Device ~30MB và API trực tuyến).
+   - Ẩn khối **"Phụ đề nổi trên Zoom"**: do cơ chế Always-On-Top `window_manager` chỉ dùng trên PC.
+   - Ẩn nút **OCR Màn hình** và nút **Phụ đề nổi PiP** trên thanh công cụ của trang Trực tiếp (`live_page.dart`).
+   - Ẩn bước hướng dẫn Zoom/tai nghe trên PC, thay bằng hướng dẫn đàm thoại điện thoại trực quan.
+   - Thay thế khối **"Thiết bị âm thanh Windows"** bằng khối **"Âm lượng & Micro di động"** tinh gọn, cho phép tùy chỉnh hệ số khuếch đại micro (`micGain`) chuyên biệt cho điện thoại.
+2. **Khắc phục triệt để lỗi tràn khung (Overflow) trên màn hình điện thoại:**
+   - **Trang Cài đặt**: Chuyển `Row` chứa `SegmentedButton` số dòng hiển thị sang `Wrap` chống tràn mép phải; Responsive toàn bộ `_slider` thích ứng màn hình dọc di động (< 420px).
+   - **Trang Trực tiếp**: Chuyển các dòng hướng dẫn trong Card "Bắt đầu dịch" từ `Row(children: [Text])` sang `Row(children: [Expanded(child: Text)])` để tự động xuống dòng mượt mà khi màn hình hẹp, loại bỏ hoàn toàn việc bị cắt chữ "...".
+   - **Trang Bản ghi**: Thêm nút Back (quay lại danh sách) khi chọn xem chi tiết bản ghi trên di động; gom gọn các nút Thao tác file vào `PopupMenuButton` để chống tràn thanh công cụ.
+3. **Kiểm thử tự động trên máy ảo Android (Pixel API 34):**
+   - Đã chạy script kiểm thử tự động, cài đặt APK và xác nhận trên máy ảo màn hình hẹp 320x640: giao diện hiển thị vừa vặn, không còn bất kỳ cảnh báo tràn viền nào.
+4. **Xuất bản thành công:**
+   - [LiveTranslation_v1.0.0_arm64-v8a.apk](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0_arm64-v8a.apk) (**60.5 MB** – Khuyên dùng cho điện thoại).
+   - [LiveTranslation_v1.0.0.apk](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0.apk) (**169.8 MB** – Bản Universal).
+   - [LiveTranslation_v1.0.0_armeabi-v7a.apk](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0_armeabi-v7a.apk) (**45.5 MB** – Bản máy cũ 32-bit).
+

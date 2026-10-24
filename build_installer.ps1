@@ -78,18 +78,22 @@ if (!(Test-Path $DistModels)) {
     New-Item -ItemType Directory -Path $DistModels -Force | Out-Null
 }
 
-$ModelSources = @(
-    (Join-Path $DistDir "LiveTranslation\models"),
-    (Join-Path $RootDir "offline_models"),
-    (Join-Path $LtAppDir "models")
-)
-
-if ($IncludeModels) {
-    foreach ($ms in $ModelSources) {
-        if (Test-Path $ms) {
-            Write-Host "Sao chep cau truc models tu: $ms"
-            Copy-Item -Path "$ms\*" -Destination $DistModels -Recurse -Force -ErrorAction SilentlyContinue
-            break
+$OfflineModelsDir = Join-Path $RootDir "offline_models"
+if (Test-Path $OfflineModelsDir) {
+    if (-not (Test-Path $DistModels)) { New-Item -ItemType Directory -Path $DistModels -Force | Out-Null }
+    
+    if ($IncludeModels) {
+        Write-Host "Sao chep toan bo thu muc models (Full Bundle gom LLM 2GB va Whisper) tu: $OfflineModelsDir"
+        Copy-Item -Path "$OfflineModelsDir\*" -Destination $DistModels -Recurse -Force
+    } else {
+        Write-Host "Tu dong tich hop bo dich VietAI envit5 & translator sidecar vao bo cai dat..."
+        $essential = @("envit5", "translator", "llama")
+        foreach ($sub in $essential) {
+            $src = Join-Path $OfflineModelsDir $sub
+            if (Test-Path $src) {
+                Copy-Item -Path $src -Destination $DistModels -Recurse -Force
+                Write-Host "  + Da tich hop $sub" -ForegroundColor Green
+            }
         }
     }
 }

@@ -348,18 +348,25 @@ class _RecordsPageState extends State<RecordsPage> {
             ),
         ],
       );
-      final detail = _selected == null ? const SizedBox() : _detail(context);
-      if (c.maxWidth < 800) return _selected == null ? list : detail;
+      final isMobile = c.maxWidth < 800;
+      final detail = _selected == null ? const SizedBox() : _detail(context, isMobile: isMobile);
+      if (isMobile) return _selected == null ? list : detail;
       return Row(children: [SizedBox(width: 320, child: list), const VerticalDivider(width: 1), Expanded(child: detail)]);
     });
   }
 
-  Widget _detail(BuildContext context) {
+  Widget _detail(BuildContext context, {required bool isMobile}) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(isMobile ? 12 : 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
+          if (isMobile)
+            IconButton(
+              icon: const Icon(Icons.arrow_back),
+              tooltip: 'Quay lại',
+              onPressed: () => setState(() => _selected = null),
+            ),
           Expanded(
             child: InkWell(
               onTap: () => _rename(_selected!),
@@ -372,37 +379,50 @@ class _RecordsPageState extends State<RecordsPage> {
                     Flexible(
                       child: Text(
                         _title(_selected!),
-                        style: Theme.of(context).textTheme.titleLarge,
+                        style: isMobile ? Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold) : Theme.of(context).textTheme.titleLarge,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Icon(Icons.edit_outlined, size: 18, color: cs.outline),
+                    Icon(Icons.edit_outlined, size: 16, color: cs.outline),
                   ],
                 ),
               ),
             ),
           ),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.drive_file_rename_outline, size: 16),
-            label: const Text('Đổi tên'),
-            onPressed: () => _rename(_selected!),
+          IconButton(
+            tooltip: 'Sao chép bản ghi',
+            icon: const Icon(Icons.copy, size: 20),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: _transcript));
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Đã sao chép nội dung')));
+            },
           ),
-          const SizedBox(width: 6),
           PopupMenuButton<String>(
-            tooltip: 'Xuất file',
-            icon: const Icon(Icons.ios_share),
-            onSelected: _export,
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'docx', child: Text('Microsoft Word (.docx) — biên bản đầy đủ')),
-              PopupMenuItem(value: 'md', child: Text('Markdown (.md) — tóm tắt + nội dung')),
-              PopupMenuItem(value: 'srt', child: Text('Phụ đề SRT (.srt) — tiếng Việt')),
+            tooltip: 'Tuỳ chọn',
+            icon: const Icon(Icons.more_vert),
+            onSelected: (action) {
+              if (action == 'rename') _rename(_selected!);
+              if (action == 'docx') _export('docx');
+              if (action == 'md') _export('md');
+              if (action == 'srt') _export('srt');
+              if (action == 'open') _openFile(_selected!);
+              if (action == 'folder') _openFolder(_selected!);
+              if (action == 'delete') _delete();
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'rename', child: Row(children: [Icon(Icons.drive_file_rename_outline, size: 18), SizedBox(width: 8), Text('Đổi tên')])),
+              const PopupMenuItem(value: 'docx', child: Row(children: [Icon(Icons.description_outlined, size: 18), SizedBox(width: 8), Text('Xuất Word (.docx)')])),
+              const PopupMenuItem(value: 'md', child: Row(children: [Icon(Icons.article_outlined, size: 18), SizedBox(width: 8), Text('Xuất Markdown (.md)')])),
+              const PopupMenuItem(value: 'srt', child: Row(children: [Icon(Icons.subtitles_outlined, size: 18), SizedBox(width: 8), Text('Xuất phụ đề (.srt)')])),
+              if (Platform.isWindows) ...const [
+                PopupMenuItem(value: 'open', child: Row(children: [Icon(Icons.open_in_new, size: 18), SizedBox(width: 8), Text('Mở file TXT')])),
+                PopupMenuItem(value: 'folder', child: Row(children: [Icon(Icons.folder_open, size: 18), SizedBox(width: 8), Text('Mở thư mục')])),
+              ],
+              const PopupMenuDivider(),
+              const PopupMenuItem(value: 'delete', child: Row(children: [Icon(Icons.delete_outline, size: 18, color: Colors.red), SizedBox(width: 8), Text('Xoá bản ghi', style: TextStyle(color: Colors.red))])),
             ],
           ),
-          IconButton(tooltip: 'Mở file TXT', icon: const Icon(Icons.open_in_new), onPressed: () => _openFile(_selected!)),
-          IconButton(tooltip: 'Mở thư mục', icon: const Icon(Icons.folder_open), onPressed: () => _openFolder(_selected!)),
-          IconButton(tooltip: 'Sao chép bản ghi', icon: const Icon(Icons.copy), onPressed: () => Clipboard.setData(ClipboardData(text: _transcript))),
-          IconButton(tooltip: 'Xoá', icon: const Icon(Icons.delete_outline), onPressed: _delete),
         ]),
         const SizedBox(height: 8),
         Align(

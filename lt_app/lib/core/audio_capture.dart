@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 
 import 'config.dart';
@@ -132,7 +133,12 @@ class AudioCapture {
     }
     if (wanted.contains('mic')) {
       try {
-        if (!await _recorder.hasPermission()) throw 'chưa được cấp quyền micro';
+        if (!await _recorder.hasPermission()) {
+          final status = await Permission.microphone.request();
+          if (!status.isGranted && !await _recorder.hasPermission()) {
+            throw 'chưa được cấp quyền micro';
+          }
+        }
         InputDevice? device;
         if (micId.isNotEmpty) {
           for (final d in await _recorder.listInputDevices()) {

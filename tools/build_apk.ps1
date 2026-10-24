@@ -6,33 +6,64 @@ $ErrorActionPreference = "Stop"
 
 $JavaHome = "D:\dev\jdk-17\jdk-17.0.12+7"
 $AndroidHome = "D:\dev\android-sdk"
+$FlutterBin = "D:\dev\flutter\bin"
 
 $env:JAVA_HOME = $JavaHome
 $env:ANDROID_HOME = $AndroidHome
 $env:ANDROID_SDK_ROOT = $AndroidHome
-$env:PATH = "$JavaHome\bin;$AndroidHome\platform-tools;$AndroidHome\cmdline-tools\latest\bin;$env:PATH"
+$env:PATH = "$FlutterBin;$JavaHome\bin;$AndroidHome\platform-tools;$AndroidHome\cmdline-tools\latest\bin;$env:PATH"
 
 Write-Host "=== KIEM TRA MOI TRUONG ANDROID ===" -ForegroundColor Cyan
 Write-Host "JAVA_HOME: $env:JAVA_HOME"
 Write-Host "ANDROID_HOME: $env:ANDROID_HOME"
+Write-Host "FLUTTER: $FlutterBin"
 
 $LtAppDir = "D:\live translation app\lt_app"
 Set-Location $LtAppDir
 
-Write-Host "`n=== BAT DAU BIEN DICH FLUTTER BUILD APK RELEASE ===" -ForegroundColor Yellow
-flutter build apk --release
+Write-Host "`n=== BAT DAU BIEN DICH FLUTTER BUILD APK RELEASE (UNIVERSAL) ===" -ForegroundColor Yellow
+& "$FlutterBin\flutter.bat" build apk --release
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Biên dịch Universal APK thất bại!"
+    exit 1
+}
+
+$DistDir = "D:\live translation app\dist"
+if (!(Test-Path $DistDir)) { New-Item -ItemType Directory -Path $DistDir -Force | Out-Null }
 
 $ApkFile = Join-Path $LtAppDir "build\app\outputs\flutter-apk\app-release.apk"
 if (Test-Path $ApkFile) {
-    $DistDir = "D:\live translation app\dist"
-    if (!(Test-Path $DistDir)) { New-Item -ItemType Directory -Path $DistDir -Force | Out-Null }
     $DestApk = Join-Path $DistDir "LiveTranslation_v1.0.0.apk"
     Copy-Item $ApkFile $DestApk -Force
     $ApkSize = [math]::Round((Get-Item $DestApk).Length / 1MB, 2)
     Write-Host "`n==========================================================" -ForegroundColor Green
-    Write-Host "   BIEN DICH APK THANH CONG: $DestApk ($ApkSize MB)" -ForegroundColor Green
+    Write-Host "   BIEN DICH UNIVERSAL APK THANH CONG: $DestApk ($ApkSize MB)" -ForegroundColor Green
     Write-Host "==========================================================" -ForegroundColor Green
 } else {
-    Write-Error "Khong tim thay file APK sau khi build!"
+    Write-Error "Khong tim thay file Universal APK sau khi build!"
 }
 
+Write-Host "`n=== BAT DAU BIEN DICH FLUTTER BUILD APK RELEASE (SPLIT-PER-ABI CHO DI DONG GỌN NHẸ) ===" -ForegroundColor Yellow
+& "$FlutterBin\flutter.bat" build apk --release --split-per-abi
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Biên dịch Split APK thất bại!"
+    exit 1
+}
+
+$Arm64Apk = Join-Path $LtAppDir "build\app\outputs\flutter-apk\app-arm64-v8a-release.apk"
+if (Test-Path $Arm64Apk) {
+    $DestArm64 = Join-Path $DistDir "LiveTranslation_v1.0.0_arm64-v8a.apk"
+    Copy-Item $Arm64Apk $DestArm64 -Force
+    $Arm64Size = [math]::Round((Get-Item $DestArm64).Length / 1MB, 2)
+    Write-Host "   + Ban ARM64-v8a (dien thoai hien dai): $DestArm64 ($Arm64Size MB)" -ForegroundColor Green
+}
+
+$Armv7Apk = Join-Path $LtAppDir "build\app\outputs\flutter-apk\app-armeabi-v7a-release.apk"
+if (Test-Path $Armv7Apk) {
+    $DestArmv7 = Join-Path $DistDir "LiveTranslation_v1.0.0_armeabi-v7a.apk"
+    Copy-Item $Armv7Apk $DestArmv7 -Force
+    $Armv7Size = [math]::Round((Get-Item $DestArmv7).Length / 1MB, 2)
+    Write-Host "   + Ban ARMv7 (dien thoai cu): $DestArmv7 ($Armv7Size MB)" -ForegroundColor Green
+}
+
+Write-Host "`nHOAN TAT DONG GOI ANDROID RELEASE THANH CONG!" -ForegroundColor Cyan

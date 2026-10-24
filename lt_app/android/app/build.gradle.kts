@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.example.live_translation"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36
     // ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -17,7 +17,7 @@ android {
     defaultConfig {
         applicationId = "com.example.live_translation"
         minSdk = 24
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 34
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -43,3 +43,5 @@ dependencies {
     // Google ML Kit On-Device Translation
     implementation("com.google.mlkit:translate:17.0.3")
 }
+
+

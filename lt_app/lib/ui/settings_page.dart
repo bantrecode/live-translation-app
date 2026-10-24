@@ -1,4 +1,8 @@
+﻿import 'dart:io';
+
 import 'package:flutter/material.dart';
+
+import '../core/path_helper.dart';
 
 import '../core/audio_capture.dart';
 import '../core/engine.dart';
@@ -256,9 +260,65 @@ class _SettingsPageState extends State<SettingsPage> {
                 online ? 'Có mạng: dùng Google dịch và Gemini (nhận biết tự động, kiểm tra định kỳ)' : 'Không có mạng: tự chuyển sang mô hình trên máy, có mạng lại sẽ tự quay về trực tuyến'),
           ),
           _status(ai.translator.available, 'Bộ dịch Anh ⇄ Việt (VietAI envit5)',
-              ai.translator.available ? 'Sẵn sàng · ~0,2 giây/câu' : 'Chưa cài. Dùng bản cài đặt đầy đủ (kèm mô hình) hoặc xem Hướng dẫn cài đặt.'),
+              ai.translator.available ? 'Sẵn sàng · ~0,2 giây/câu' : 'Chưa cài. Mở thư mục models hoặc xem link tải bên dưới.'),
           _status(ai.llm.available, 'AI tóm tắt / tinh chỉnh',
               ai.llm.available ? 'Sẵn sàng · ${ai.llm.modelName}' : 'Chưa cấu hình hoặc chưa có mô hình khả dụng.'),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest.withValues(alpha: 0.4),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.folder_zip_outlined, size: 20, color: cs.primary),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Quản lý mô hình Offline',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    ai.translator.available && ai.llm.available
+                        ? 'Đã tìm thấy mô hình trên máy. Bạn có thể mở thư mục models để quản lý hoặc thêm mô hình.'
+                        : 'Mô hình offline giúp dịch và tóm tắt khi mất mạng. Bạn có thể mở thư mục models hoặc xem link tải trực tiếp:',
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.folder_open, size: 16),
+                        label: const Text('Mở thư mục models'),
+                        onPressed: _openModelsFolder,
+                      ),
+                      FilledButton.tonalIcon(
+                        icon: const Icon(Icons.cloud_download_outlined, size: 16),
+                        label: const Text('Link tải mô hình & Setup'),
+                        onPressed: () => _showModelLinksDialog(context),
+                      ),
+                      if (_hasLocalOfflineModels)
+                        FilledButton.icon(
+                          icon: const Icon(Icons.sync, size: 16),
+                          label: const Text('Đồng bộ từ offline_models (Ổ D:)'),
+                          onPressed: _syncFromLocalDrive,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Chế độ offline'),
@@ -386,6 +446,144 @@ class _SettingsPageState extends State<SettingsPage> {
         ]);
   }
 
+  bool get _hasLocalOfflineModels {
+    try {
+      return Directory('D:/live translation app/offline_models').existsSync();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _openModelsFolder() async {
+    try {
+      final dir = await primaryModelDir();
+      if (Platform.isWindows) {
+        await Process.run('explorer.exe', [dir.replaceAll('/', '\\')]);
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Thư mục models: $dir')));
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Không thể mở thư mục: $e')));
+      }
+    }
+  }
+
+  Future<void> _syncFromLocalDrive() async {
+    final scaffold = ScaffoldMessenger.of(context);
+    scaffold.showSnackBar(const SnackBar(content: Text('Đang làm mới cấu hình mô hình từ ổ đĩa...')));
+    await widget.engine.init();
+    if (mounted) {
+      setState(() {});
+      scaffold.showSnackBar(const SnackBar(content: Text('Đã cập nhật mô hình offline thành công!')));
+    }
+  }
+
+  void _showModelLinksDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.download, color: Colors.blue),
+            SizedBox(width: 8),
+            Text('Link tải mô hình Offline'),
+          ],
+        ),
+        content: SizedBox(
+          width: 500,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Ứng dụng hỗ trợ chạy hoàn toàn ngoại tuyến khi mất mạng hoặc không dùng API key. Tải các file dưới đây và thả vào thư mục models/ cạnh file live_translation.exe:',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 14),
+                _modelItem(
+                  '1. Bộ dịch Anh ⇄ Việt (VietAI envit5)',
+                  'Mô hình CTranslate2 int8 (~280 MB), dịch trực tiếp hai chiều.',
+                  'https://huggingface.co/VietAI/envit5-translation',
+                  'models/envit5/ (gồm model.bin, spiece.model, shared_vocabulary.json)',
+                ),
+                const SizedBox(height: 12),
+                _modelItem(
+                  '2. AI Tóm tắt / Tinh chỉnh (Qwen2.5-3B-Instruct)',
+                  'File GGUF định dạng Q4_K_M (~2.1 GB) cho tóm tắt tiếng Việt mượt mà.',
+                  'https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf',
+                  'models/llm/qwen2.5-3b-instruct-q4_k_m.gguf',
+                ),
+                const SizedBox(height: 12),
+                _modelItem(
+                  '3. Engine LLM CPU (llama-server.exe)',
+                  'Tiến trình phụ chạy mô hình GGUF offline (~10 MB).',
+                  'https://github.com/ggml-org/llama.cpp/releases',
+                  'models/llama/llama-server.exe',
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.info_outline, size: 18, color: Colors.amber),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Mẹo: Hoặc bạn có thể dùng Ollama / LM Studio (tùy chọn bên dưới) để tận dụng card đồ họa GPU mà không cần tải thủ công.',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            icon: const Icon(Icons.folder_open, size: 16),
+            label: const Text('Mở thư mục models'),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _openModelsFolder();
+            },
+          ),
+          FilledButton(
+            child: const Text('Đã hiểu'),
+            onPressed: () => Navigator.pop(ctx),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _modelItem(String title, String desc, String url, String dest) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+        const SizedBox(height: 2),
+        Text(desc, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+        const SizedBox(height: 4),
+        SelectableText(
+          url,
+          style: const TextStyle(fontSize: 11.5, color: Colors.blue, decoration: TextDecoration.underline),
+        ),
+        Text('Thư mục đích: $dest', style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
+      ],
+    );
+  }
+
   /// Model list fetched live from Google (models are retired without notice, so no hard-coded names).
   Widget _geminiModelPicker() {
     if (s.geminiKey.isEmpty) {
@@ -443,21 +641,75 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _slider(String label, double value, double min, double max, int divisions, String key, {String Function(double)? fmt}) {
-    return Row(children: [
-      SizedBox(width: 150, child: Text(label)),
-      Expanded(
-        child: Slider(
-          value: value.clamp(min, max),
-          min: min,
-          max: max,
-          divisions: divisions,
-          label: fmt == null ? value.toStringAsFixed(0) : fmt(value),
-          onChanged: (v) => s.set(key, v),
+    return LayoutBuilder(builder: (context, c) {
+      final valueText = fmt == null ? value.toStringAsFixed(0) : fmt(value);
+      if (c.maxWidth < 420) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(label),
+                  Text(valueText, style: const TextStyle(fontWeight: FontWeight.bold)),
+                ],
+              ),
+              Slider(
+                value: value.clamp(min, max),
+                min: min,
+                max: max,
+                divisions: divisions,
+                label: valueText,
+                onChanged: (v) => s.set(key, v),
+              ),
+            ],
+          ),
+        );
+      }
+      return Row(children: [
+        SizedBox(width: 130, child: Text(label)),
+        Expanded(
+          child: Slider(
+            value: value.clamp(min, max),
+            min: min,
+            max: max,
+            divisions: divisions,
+            label: valueText,
+            onChanged: (v) => s.set(key, v),
+          ),
         ),
-      ),
-      SizedBox(width: 48, child: Text(fmt == null ? value.toStringAsFixed(0) : fmt(value), textAlign: TextAlign.end)),
-    ]);
+        SizedBox(width: 48, child: Text(valueText, textAlign: TextAlign.end)),
+      ]);
+    });
   }
+
+  /// Mobile-specific audio settings (Gain boost & clean layout without Windows artifacts)
+  Widget _mobileAudioSection() => _section(
+        'Âm lượng & Micro di động',
+        'Tối ưu hóa khả năng thu âm của micro điện thoại khi hội thoại song ngữ hoặc nghe bài giảng.',
+        [
+          DropdownButtonFormField<double>(
+            initialValue: s.micGain,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Khuếch đại tín hiệu micro (Software Gain)',
+              helperText: 'Tăng âm lượng số nếu đặt điện thoại cách xa 1–2m (mặc định 2.0x).',
+            ),
+            items: const [
+              DropdownMenuItem(value: 1.0, child: Text('1.0x (Tiêu chuẩn không tăng)')),
+              DropdownMenuItem(value: 1.5, child: Text('1.5x (Tăng nhẹ)')),
+              DropdownMenuItem(value: 2.0, child: Text('2.0x (Khuyên dùng di động)')),
+              DropdownMenuItem(value: 2.5, child: Text('2.5x (Tăng cao)')),
+              DropdownMenuItem(value: 3.0, child: Text('3.0x (Tối đa - người nói ở xa)')),
+            ],
+            onChanged: (v) {
+              if (v != null) s.micGain = v;
+            },
+          ),
+        ],
+      );
 
   /// Settings for the small always-on-top window that sits over Zoom/Teams, with a live preview.
   Widget _subtitleSection(BuildContext context) {
@@ -532,15 +784,20 @@ class _SettingsPageState extends State<SettingsPage> {
       const SizedBox(height: 8),
       _slider('Cỡ chữ', s.subFont, 16, 64, 24, 'subFont'),
       _slider('Độ trong suốt', s.subOpacity, 0.3, 1, 14, 'subOpacity', fmt: (v) => '${(v * 100).round()}%'),
-      Row(children: [
-        const SizedBox(width: 150, child: Text('Số dòng hiển thị')),
-        SegmentedButton<int>(
-          showSelectedIcon: false,
-          segments: [for (final n in [1, 2, 3, 4, 5]) ButtonSegment(value: n, label: Text('$n'))],
-          selected: {s.subLines},
-          onSelectionChanged: (v) => s.set('subLines', v.first),
-        ),
-      ]),
+      Wrap(
+        spacing: 12,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Text('Số dòng hiển thị:'),
+          SegmentedButton<int>(
+            showSelectedIcon: false,
+            segments: [for (final n in [1, 2, 3, 4, 5]) ButtonSegment(value: n, label: Text('$n'))],
+            selected: {s.subLines},
+            onSelectionChanged: (v) => s.set('subLines', v.first),
+          ),
+        ],
+      ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('Chữ đậm'),
@@ -596,9 +853,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 },
               ),
           ]),
-          ListenableBuilder(listenable: s, builder: (_, _) => _offlineSection(context)),
-          ListenableBuilder(listenable: s, builder: (_, _) => _subtitleSection(context)),
-          _deviceSection(),
+          if (Platform.isWindows) ...[
+            ListenableBuilder(listenable: s, builder: (_, _) => _offlineSection(context)),
+            ListenableBuilder(listenable: s, builder: (_, _) => _subtitleSection(context)),
+            _deviceSection(),
+          ] else ...[
+            _mobileAudioSection(),
+          ],
           _section('Tốc độ phản hồi & Chế độ Họp', null, [
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
