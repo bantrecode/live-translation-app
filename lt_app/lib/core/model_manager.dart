@@ -3,16 +3,12 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'path_helper.dart';
 import 'stt_worker.dart';
 
-const _releases = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models';
+export 'path_helper.dart' show modelRoots;
 
-/// Folders searched for models: first `models/` next to the exe (shipped with the installer, works
-/// offline), then the per-user download folder.
-Future<List<String>> modelRoots() async => [
-      '${File(Platform.resolvedExecutable).parent.path.replaceAll(r'\', '/')}/models',
-      '${(await getApplicationSupportDirectory()).path.replaceAll(r'\', '/')}/models',
-    ];
+const _releases = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models';
 
 /// Downloads and unpacks a Whisper model on first use. [name] is a sherpa-onnx release name such as
 /// `small`, `small.en` or `distil-large-v3.5`.

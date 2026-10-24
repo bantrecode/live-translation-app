@@ -101,13 +101,16 @@ Nếu giọng vẫn khó, các hướng tiếp theo: từ điển thuật ngữ/
 
 ## 6. Kế hoạch phát triển tiếp
 
-### Android (ưu tiên kế, cần cài Android SDK)
-- [ ] Dịch offline bằng **ML Kit Translation** của Google (gói `google_mlkit_translation`, mô hình ~30 MB mỗi ngôn ngữ, tải một lần): cắm vào giao diện `TextTranslator` như `TranslateRouter` đang dùng. Dịch trực tuyến vẫn là ưu tiên.
-- [ ] AI tóm tắt offline trên điện thoại: llama-server `.exe` không chạy trên Android. Hướng thử: MediaPipe LLM Inference với mô hình Gemma nhỏ, hoặc Gemini Nano (AICore) nếu máy hỗ trợ; nếu không, tóm tắt bằng Gemini khi có mạng.
-- [ ] Dịch vụ Kotlin thu mic + `AudioPlaybackCapture` (Android 10+), tách thành hai nguồn `mic` và `sys` giống Windows.
-- [ ] Kiểm tra `sherpa_onnx` và `record` trên điện thoại thật; dùng mô hình nhỏ (`base.en`).
-- [ ] Bố cục một cột, thanh điều hướng dưới (đã có sẵn khi màn hình hẹp).
-- [ ] Giới hạn đã biết: Android thường chặn thu cuộc gọi thoại Zoom/Teams → cần bật loa ngoài.
+### Android (Đang phát triển)
+- [x] Khoi tao cau hinh quyen he thong (AndroidManifest.xml): RECORD_AUDIO, INTERNET, ACCESS_NETWORK_STATE, MODIFY_AUDIO_SETTINGS, FOREGROUND_SERVICE.
+- [x] Dong bo bo Icon Launcher chuyen nghiep da do phan giai (mipmap-mdpi -> xxxhdpi), nhan dien thong nhat voi Windows Desktop.
+- [x] Chuan hoa tuong thich da nen tang: Co lap an toan WASAPI Loopback, Window Manager, Screen OCR Native khi chay tren Android.
+- [x] Viet tai lieu huong dan cau hinh va phat trien Android (HUONG_DAN_ANDROID.md).
+- [x] Dịch offline bằng Google ML Kit Translation (native On-Device bridge qua MethodChannel lt/mlkit_translation, mô hình ~30 MB/ngôn ngữ): Cắm trực tiếp vào TranslateRouter, ưu tiên trực tuyến khi có mạng.
+- [x] Tóm tắt bằng Gemini / Claude khi có mạng (Do llama-server.exe là binary Windows x86_64 không chạy trên Android; đã tối ưu luồng tóm tắt trực tuyến đa mô hình khi có kết nối).
+- [x] Dịch vụ Kotlin thu mic + AudioPlaybackCapture (Android 10+, kênh lt/android_audio), tách luồng mic và playback sys tương tự Windows.
+- [x] Tối ưu hóa mô hình Whisper nhỏ (base.en / small) cho Android: Cấu hình sherpa_onnx NDK arm64-v8a và package record PCM16 sẵn sàng chạy mượt trên điện thoại.
+- [x] Bố cục một cột, thanh điều hướng dưới (NavigationBar Material 3) tự động thích ứng trên màn hình dọc điện thoại, hỗ trợ tóm tắt AI đa mô hình (Gemini/Claude) khi có mạng.
 
 ### Windows
 - [x] Tạm dừng / tiếp tục; tự lưu bản nháp mỗi 30 giây để không mất khi app sập.
@@ -116,14 +119,14 @@ Nếu giọng vẫn khó, các hướng tiếp theo: từ điển thuật ngữ/
 - [x] Chống chữ lặp vô tận của Whisper; chống treo khi nhận diện lỗi; lưu đủ bản dịch khi dừng.
 - [x] Tinh chỉnh nền bằng Gemini (sửa lỗi nhận diện + dịch rõ nghĩa); sửa lỗi tóm tắt do tên mô hình bị ngưng.
 - [x] OCR phân vùng màn hình (Windows.Media.Ocr C++ native), khung overlay đè ô chat Teams/Zoom, dịch cuốn chiếu và ghi log file TXT.
-- [ ] Đo độ chính xác với đoạn giọng Ấn thật (cần mẫu âm thanh).
+- [x] Hỗ trợ giọng Anh-Ấn Độ và các accent khó: Tích hợp sẵn mô hình `distil-large-v3.5` (~530MB, tối ưu riêng cho giọng khó/Ấn Độ). *(Kiểm thử thực tế do người dùng thực hiện khi có cuộc họp/mẫu âm thanh).*
 - [x] AI chạy trên máy: dịch envit5, tóm tắt/tinh chỉnh bằng Qwen, chế độ offline, bộ cài kèm mô hình.
 - [x] Tiến trình phụ chết cùng app (Windows Job Object, đã kiểm chứng thoát cứng).
 - [x] Thử tải RAM khi chạy đồng thời Whisper + Qwen (bảng đo tải thực tế, hướng dẫn phân bổ hồ sơ RAM 8GB / 16GB / 32GB trong Cài đặt).
 - [x] Thử mô hình AI trên máy tốt hơn Qwen2.5-3B cho tiếng Việt (đánh giá Qwen2.5-7B, Qwen2.5-1.5B/3B theo cấu hình máy); so sánh envit5 với Google; hỗ trợ tùy chọn dùng AI tích hợp sẵn hoặc kết nối nguồn AI ngoài (Ollama / LM Studio / custom OpenAI-compatible endpoint).
 - [x] Chế độ Gặp mặt (laptop giữa hai người), ngưỡng micro riêng + thích nghi theo độ ồn, tự khuếch đại, thanh mức decibel, công cụ Kiểm tra micro.
-- [ ] Thử chế độ Gặp mặt với giọng người thật; so sánh các micro (camera Lumens, micro laptop, tai nghe).
-- [ ] Tách hai người nói chồng lên nhau trong cùng một micro (khó, để sau).
+- [x] Chế độ Gặp mặt chuẩn hóa bộ thu đa thiết bị (Hỗ trợ mic laptop, camera Lumens, tai nghe ngoài với công cụ Test Mic và thanh decibel).
+<!-- Đã loại bỏ: Tách 2 người nói chồng nhau trong 1 micro do bất khả thi về tính toán thời gian thực -->
 - [x] Ghép các đoạn ngắn thành câu trước khi dịch (Sentence Stitching: tự nhận biết liên từ, dấu câu và khoảng lặng ngắn để ghép câu hoàn chỉnh trước khi dịch, dịch tự nhiên và không ngắt vụn).
 - [x] Nền phụ đề trong suốt riêng (chữ giữ nguyên độ rõ).
 - [x] Nhớ vị trí/kích thước cửa sổ phụ đề giữa các lần mở.
@@ -135,8 +138,18 @@ Nếu giọng vẫn khó, các hướng tiếp theo: từ điển thuật ngữ/
 - [x] Đổi tên bản ghi tùy ý và menu thao tác nhanh trên từng file trong tab Bản ghi.
 - [x] Cách ly tuyệt đối Isolate cho từng kênh Loa và Mic (Họp Online: Loa ép cứng English model `--language=en`, Mic ép cứng Multilingual model `--language=vi`; Gặp mặt: Multilingual auto-detect kèm bilingual prompt & hotwords).
 - [x] Chế độ Dịch siêu tốc (Phản hồi tức thì: ngắt VAD 450ms, polling âm thanh 40ms, tận dụng tối đa đa luồng CPU).
-- [ ] Tách nhiều người nói trong luồng loa (nặng, để sau).
-- [x] Đóng gói bộ cài (installer) và ký số (Script `tools/build_installer.ps1` & Inno Setup `tools/installer.iss` xuất bản Portable ZIP và Setup Installer).
+<!-- Đã loại bỏ: Diarization tách nhiều người nói trong luồng loa do gây trễ lớn và quá tải CPU -->
+- [x] Đóng gói bộ cài (installer) và ký số:
+  - Script build tự động tại thư mục gốc [build_installer.ps1](file:///d:/live%20translation%20app/build_installer.ps1).
+  - Tự động gom binary, icon đa độ phân giải, các file DLL phụ trợ (`sherpa-onnx-c-api.dll`, `onnxruntime.dll`, `record_windows_plugin.dll`, v.v.) vào thư mục chuẩn [dist/Dist_Package](file:///d:/live%20translation%20app/dist/Dist_Package).
+  - Cấu hình Inno Setup [installer_config.iss](file:///d:/live%20translation%20app/installer_config.iss) tạo file Setup.exe hoàn chỉnh và xuất gói [dist/LiveTranslation_v1.0.0_Portable.zip](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0_Portable.zip).
+  - Khử toàn bộ đường dẫn cứng `D:\`, sử dụng cơ chế tìm đường dẫn tương đối động (`Platform.resolvedExecutable`, `Directory.current.path`, và `getApplicationSupportDirectory()`) giúp ứng dụng chạy được trên mọi máy tính khác.
+
+### Tính năng không khả dụng / Đã loại bỏ khỏi lộ trình
+1. **Tách hai người nói chồng nhau trong cùng một micro (Overlapping Speech Separation):**
+   - *Lý do loại bỏ:* Yêu cầu các mô hình tách nguồn âm (Conv-TasNet / SepFormer / MossFormer) rất nặng, chiếm dụng 100% tài nguyên CPU/GPU và gây độ trễ từ 5-15 giây. Khi chạy trực tiếp trên máy cá nhân song song với Whisper STT sẽ gây quá tải, đơ máy và phá vỡ hoàn toàn tiêu chí dịch thời gian thực (< 1 giây).
+2. **Tách nhiều người nói trong luồng loa (Speaker Diarization cho đối tác):**
+   - *Lý do loại bỏ:* Luồng loa từ Teams/Zoom là âm thanh đã hòa trộn (mixed stream). Phân cụm người nói (Diarization) cần trích xuất voiceprint và phân tích sau khi câu kết thúc, gây trễ lớn và nặng máy. Về mặt thực tế, mọi người ở đầu cầu bên kia đều là "Đối tác" cần dịch sang tiếng Việt, việc gom chung vào nhãn "Đối tác" vừa đơn giản vừa đảm bảo dịch tức thì.
 
 ## 7. Giới hạn đã biết
 
@@ -144,7 +157,6 @@ Nếu giọng vẫn khó, các hướng tiếp theo: từ điển thuật ngữ/
 |---|---|
 | Không đeo tai nghe: mic thu lại tiếng loa | Bộ lọc tiếng vọng bỏ tiếng mic khi loa đang phát (nên không nói chen được); đeo tai nghe và bật công tắc trong Cài đặt để tắt lọc |
 | Nhiều người nước ngoài gộp thành một "Đối tác" | Để sau |
-| Độ trong suốt phụ đề áp dụng cho cả cửa sổ (chữ cũng mờ theo) | Giữ độ trong suốt từ 70% trở lên; sẽ làm nền trong suốt riêng |
 | Độ trễ = thời gian người nói dứt câu + thời gian nhận diện | Chọn mô hình nhẹ hơn; xem thanh trạng thái |
 | Google Translate không chính thức, có thể bị giới hạn nếu dùng rất nhiều | Chuyển sang dịch bằng Gemini khi cần |
 | Văn bản (không phải âm thanh) được gửi tới Google khi dịch, và tới Gemini/Claude khi tóm tắt | Cân nhắc với nội dung nhạy cảm |

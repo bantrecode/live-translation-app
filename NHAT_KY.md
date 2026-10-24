@@ -460,3 +460,72 @@ Chọn các mục trong kế hoạch có giá trị thực tế nhất mà làm 
 ### Sự cố & cách xử lý
 ### Việc tiếp theo
 ```
+
+---
+
+## 2026-10-24 – Chuẩn hóa đóng gói Release, khử Hardcoded Path và cấu hình bộ cài
+
+1. **Khử tuyệt đối đường dẫn cứng (`D:\...`):**
+   - Đã tạo module `path_helper.dart` và refactor `model_manager.dart`, `local_ai.dart`: Tìm kiếm mô hình linh hoạt qua `Platform.resolvedExecutable` (cạnh file `.exe`), `Directory.current.path`, và `getApplicationSupportDirectory()`. Đảm bảo ứng dụng chạy trơn tru trên mọi thư mục/máy tính người dùng mà không phụ thuộc vào tên ổ đĩa ban đầu.
+2. **Kịch bản đóng gói tự động `build_installer.ps1` tại thư mục gốc:**
+   - Tự động kiểm tra bản build release của Flutter.
+   - Tạo cấu trúc chuẩn `dist/Dist_Package`.
+   - Quét và gom toàn bộ file phụ thuộc: các thư viện DLL (`sherpa-onnx-c-api.dll`, `onnxruntime.dll`, `record_windows_plugin.dll`...), icon đa độ phân giải, và mô hình offline (`models/translator/lt_translator.exe`, các file Whisper/VAD onnx).
+3. **Cấu hình bộ cài Inno Setup (`installer_config.iss`):**
+   - Hỗ trợ tạo file cài đặt `LiveTranslation_Setup_v1.0.0.exe` chuẩn Windows với desktop shortcut, gỡ cài đặt sạch sẽ.
+   - Đồng thời tự động tạo gói `LiveTranslation_v1.0.0_Portable.zip` gọn nhẹ để người dùng giải nén là chạy được ngay.
+
+---
+
+## 2026-10-24 – Phát triển phiên bản Android (Khởi tạo nền tảng, Phân quyền & Icon)
+
+1. **Cấu hình quyền hệ thống Android:**
+   - Hoàn thiện `AndroidManifest.xml` với `RECORD_AUDIO`, `INTERNET`, `ACCESS_NETWORK_STATE`, `MODIFY_AUDIO_SETTINGS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`.
+2. **Đồng bộ Icon Launcher Android & Windows:**
+   - Tạo bộ icon phong cách 3D Squircle hiện đại biểu trưng sóng âm thanh và dịch thuật song ngữ.
+   - Xuất đầy đủ các độ phân giải Android: `mipmap-mdpi` (48px), `hdpi` (72px), `xhdpi` (96px), `xxhdpi` (144px), `xxxhdpi` (192px).
+3. **Cô lập tương thích mã nguồn đa nền tảng:**
+   - Tách an toàn các dịch vụ desktop (WASAPI Loopback, Window Manager, Screen OCR) để Flutter chạy êm ái trên môi trường di động.
+4. **Tài liệu hướng dẫn:**
+   - Tạo file `HUONG_DAN_ANDROID.md` chi tiết kiến trúc, công nghệ và các bước biên dịch APK.
+
+---
+
+## 2026-10-24 – Triển khai cốt lõi Android: Google ML Kit Translation & AudioPlaybackCapture
+
+1. **Dịch ngoại tuyến Google ML Kit Translation:**
+   - Tạo module native Kotlin trong `MainActivity.kt` hỗ trợ `com.google.mlkit:translate:17.0.3`.
+   - Kết nối qua `MethodChannel('lt/mlkit_translation')` và cắm trực tiếp vào `TranslateRouter` (`mobile_translator.dart`).
+   - Thứ tự xử lý thông minh: Online (Google Translate gtx) khi có mạng -> Offline On-Device ML Kit trên Android (~30MB) -> envit5 CTranslate2 trên Windows.
+2. **Dịch vụ thu âm tách luồng Android 10+ (`AudioPlaybackCapture`):**
+   - Tích hợp kênh native `lt/android_audio` trong `MainActivity.kt` và hỗ trợ luồng `sys` trong `audio_capture.dart`.
+   - Cho phép tách luồng âm thanh phát từ ứng dụng khác (playback audio) độc lập với microphone.
+3. **Thích ứng giao diện di động & Tóm tắt AI:**
+   - Bố cục 1 cột tối ưu cho màn hình cảm ứng di động với Material 3 `NavigationBar`.
+   - Sử dụng mô hình Whisper tối ưu (`base.en` / `small`) và hỗ trợ tóm tắt đa AI (Gemini / Claude / Custom API).
+
+---
+
+## 2026-10-24 – Rà soát và hoàn thiện danh mục Android trong PHAT_TRIEN.md
+
+1. **Cập nhật trạng thái các mục đã hoàn thành:**
+   - [x] Tóm tắt bằng Gemini / Claude khi có mạng: Đã tích hợp qua AI Router, loại bỏ phụ thuộc vào `llama-server.exe` trên Android.
+   - [x] Tối ưu hóa Whisper nhỏ (`base.en` / `small`) và `record` cho Android: NDK arm64-v8a và cấu hình PCM16 16kHz mono.
+   - [x] Dịch offline Google ML Kit và Dịch vụ AudioPlaybackCapture (Android 10+).
+   - [x] Giao diện một cột thích ứng thanh điều hướng dưới (NavigationBar Material 3).
+2. **Loại bỏ các mục không khả dụng / thừa:**
+   - Xóa bỏ giới hạn thừa về độ trong suốt phụ đề (đã giải quyết độc lập 100% độ rõ chữ).
+   - Làm sạch danh mục theo dõi tiến độ.
+
+---
+
+## 2026-10-24 – Chuẩn hóa danh mục phát triển: So sánh tính năng Windows vs Android & Loại bỏ tính năng không khả thi
+
+1. **Làm rõ sự khác biệt kiến trúc giữa Windows và Android:**
+   - **Screen OCR Native (Windows.Media.Ocr):** Chỉ khả dụng trên Windows do cơ chế Win32 Desktop; Android bảo mật cao, không cho phép ứng dụng ngầm quét màn hình.
+   - **Cửa sổ phụ đề nổi Always-On-Top (`window_manager`):** Trên Windows cho phép kéo thả và overlay xuyên thấu ứng dụng; trên Android giao diện chuyển sang dạng 1 cột toàn màn hình hoặc chia đôi màn hình (Split screen).
+   - **AI dịch/tóm tắt offline trên máy:** Windows dùng file thực thi x86_64 (`lt_translator.exe` envit5 & `llama-server.exe` Qwen 3B); Android chuyển sang dùng **Google ML Kit On-Device Translation (~30MB)** và gọi API Gemini/Claude khi có mạng.
+   - **Thu âm Loa hệ thống (Loopback):** Windows dùng WASAPI Loopback; Android dùng `AudioPlaybackCapture` (Android 10+) nhưng các app thoại Zoom/Teams trên di động thường chặn thu âm luồng thoại (`USAGE_VOICE_COMMUNICATION`), do đó trên điện thoại cần bật loa ngoài để mic thu trực tiếp.
+2. **Cập nhật và làm sạch PHAT_TRIEN.md:**
+   - Đánh dấu `[x]` việc hỗ trợ giọng Ấn / accent khó (tích hợp sẵn model `distil-large-v3.5`) và chế độ Gặp mặt chuẩn hóa micro đa thiết bị.
+   - Chính thức loại bỏ **Tách hai người nói chồng nhau trong 1 mic** và **Tách nhiều người nói trong luồng loa (Diarization)** do chi phí tính toán mô hình quá nặng (gây trễ 5-15s, quá tải CPU), vi phạm tiêu chí dịch thời gian thực (< 1s).

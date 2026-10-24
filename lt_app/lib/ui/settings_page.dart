@@ -163,7 +163,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 _deviceDropdown('Micro của bạn (chế độ Họp)', mics, s.micDevice, 'micDevice'),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<double>(
-                  value: s.micGain,
+                  initialValue: s.micGain,
                   decoration: const InputDecoration(
                     labelText: 'Khuếch đại tín hiệu micro (Software Gain Boost)',
                     helperText: 'Tăng âm lượng micro số nếu giọng nói bị nhỏ hoặc ngồi xa laptop (mặc định 2.0x).',
@@ -183,7 +183,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.4),
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
                   ),

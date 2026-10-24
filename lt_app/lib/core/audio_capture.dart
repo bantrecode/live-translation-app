@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -15,9 +16,12 @@ Int16List _pcm16(Uint8List bytes) {
 }
 
 /// Captures the microphone ('mic') and the system output mix ('sys') as separate 16 kHz mono PCM16
-/// streams. Windows: `record` for the mic, native WASAPI loopback (windows/runner/win_audio.cpp) for system audio.
+/// streams.
+/// - Windows: `record` for mic, native WASAPI loopback (win_audio.cpp) for system audio.
+/// - Android: `record` for mic, `lt/android_audio` (AudioPlaybackCapture on Android 10+) for system playback audio.
 class AudioCapture {
   static const _win = MethodChannel('lt/winaudio');
+  static const _android = MethodChannel('lt/android_audio');
   final _recorder = AudioRecorder();
   Timer? _sysPoll;
   final _subs = <StreamSubscription>[];
@@ -25,10 +29,17 @@ class AudioCapture {
 
   /// Playback devices (speakers, headphones...) that can be captured: `{id, name}`.
   static Future<List<({String id, String name})>> speakers() async {
-    final list = await _win.invokeMethod<List<Object?>>('devices') ?? const [];
-    return [
-      for (final m in list.cast<Map<Object?, Object?>>()) (id: m['id'] as String, name: m['name'] as String),
-    ];
+    if (Platform.isWindows) {
+      try {
+        final list = await _win.invokeMethod<List<Object?>>('devices') ?? const [];
+        return [
+          for (final m in list.cast<Map<Object?, Object?>>()) (id: m['id'] as String, name: m['name'] as String),
+        ];
+      } catch (_) {
+        return const [];
+      }
+    }
+    return const [];
   }
 
   /// Microphones, as `{id, name}`.
@@ -84,20 +95,39 @@ class AudioCapture {
   }
 
   /// Returns a list of human-readable problems for sources that could not be opened.
-  /// An empty [micId] / [speakerId] means the Windows default device.
+  /// An empty [micId] / [speakerId] means the default device.
   Future<List<String>> start(Set<String> wanted, BlockCallback onBlock, {String micId = '', String speakerId = ''}) async {
     final problems = <String>[];
     if (wanted.contains('sys')) {
-      try {
-        await _win.invokeMethod('start', speakerId.isEmpty ? null : speakerId);
-        _sysRunning = true;
-        // the native side buffers; polling keeps threading simple and safe
-        _sysPoll = Timer.periodic(const Duration(milliseconds: 50), (_) async {
-          final data = await _win.invokeMethod<Uint8List>('read');
-          if (data != null && data.length >= 2) onBlock('sys', _pcm16(data));
-        });
-      } catch (e) {
-        problems.add('Không thu được âm thanh hệ thống: $e');
+      if (Platform.isWindows) {
+        try {
+          await _win.invokeMethod('start', speakerId.isEmpty ? null : speakerId);
+          _sysRunning = true;
+          // the native side buffers; polling keeps threading simple and safe
+          _sysPoll = Timer.periodic(const Duration(milliseconds: 50), (_) async {
+            final data = await _win.invokeMethod<Uint8List>('read');
+            if (data != null && data.length >= 2) onBlock('sys', _pcm16(data));
+          });
+        } catch (e) {
+          problems.add('Không thu được âm thanh hệ thống: $e');
+        }
+      } else if (Platform.isAndroid) {
+        try {
+          final isSupported = await _android.invokeMethod<bool>('isSupported') ?? false;
+          if (isSupported) {
+            _sysRunning = true;
+            _sysPoll = Timer.periodic(const Duration(milliseconds: 50), (_) async {
+              final data = await _android.invokeMethod<Uint8List>('readPlayback');
+              if (data != null && data.length >= 2) onBlock('sys', _pcm16(data));
+            });
+          } else {
+            problems.add('Thu âm thanh ứng dụng (Playback) yêu cầu Android 10 trở lên.');
+          }
+        } catch (e) {
+          problems.add('Lỗi kích hoạt thu âm thanh Android: $e');
+        }
+      } else {
+        problems.add('Thu âm thanh hệ thống chưa hỗ trợ trên nền tảng này.');
       }
     }
     if (wanted.contains('mic')) {
@@ -132,7 +162,13 @@ class AudioCapture {
     if (await _recorder.isRecording()) await _recorder.stop();
     _sysPoll?.cancel();
     if (_sysRunning) {
-      await _win.invokeMethod('stop');
+      try {
+        if (Platform.isWindows) {
+          await _win.invokeMethod('stop');
+        } else if (Platform.isAndroid) {
+          await _android.invokeMethod('stopPlayback');
+        }
+      } catch (_) {}
       _sysRunning = false;
     }
   }

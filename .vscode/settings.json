@@ -1,3 +1,4 @@
 {
-    "cmake.sourceDirectory": "D:/live translation app/lt_app/windows"
+    "cmake.sourceDirectory": "D:/live translation app/lt_app/windows",
+    "java.configuration.updateBuildConfiguration": "automatic"
 }
