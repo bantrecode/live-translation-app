@@ -83,7 +83,7 @@ class GeminiException implements Exception {
 
 /// One generateContent call. Throws [GeminiException] on a non-200 answer.
 Future<String> _call(String key, String model, String prompt,
-    {String? system, Map<String, dynamic>? schema, Duration timeout = const Duration(seconds: 75)}) async {
+    {String? system, Map<String, dynamic>? schema, Duration timeout = const Duration(seconds: 120)}) async {
   final res = await http
       .post(
         Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent'),

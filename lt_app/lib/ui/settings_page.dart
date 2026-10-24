@@ -467,17 +467,44 @@ class _SettingsPageState extends State<SettingsPage> {
       Container(
         width: double.infinity,
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: Color(s.subBgColor), borderRadius: BorderRadius.circular(10)),
-        child: Opacity(
-          opacity: s.subOpacity,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Chúng ta sẽ thảo luận ngân sách dự án.',
-                style: TextStyle(color: fg, fontSize: s.subFont, fontWeight: weight, height: 1.3)),
-            if (s.subShowEnglish)
-              Text('We will discuss the project budget.',
-                  style: TextStyle(color: fg.withValues(alpha: 0.6), fontSize: s.subFont * 0.6)),
-          ]),
+        decoration: BoxDecoration(
+          color: Color(s.subBgColor).withValues(alpha: s.subOpacity),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: fg.withValues(alpha: 0.25), width: 1.2),
         ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(
+            'Chúng ta sẽ thảo luận ngân sách dự án.',
+            style: TextStyle(
+              color: fg,
+              fontSize: s.subFont,
+              fontWeight: weight,
+              height: 1.3,
+              shadows: [
+                Shadow(
+                  color: fg.computeLuminance() > 0.5 ? const Color(0xDD000000) : const Color(0xCCFFFFFF),
+                  offset: const Offset(1, 1),
+                  blurRadius: 2.5,
+                ),
+              ],
+            ),
+          ),
+          if (s.subShowEnglish)
+            Text(
+              'We will discuss the project budget.',
+              style: TextStyle(
+                color: fg.withValues(alpha: 0.7),
+                fontSize: s.subFont * 0.6,
+                shadows: [
+                  Shadow(
+                    color: fg.computeLuminance() > 0.5 ? const Color(0xDD000000) : const Color(0xCCFFFFFF),
+                    offset: const Offset(1, 1),
+                    blurRadius: 2.5,
+                  ),
+                ],
+              ),
+            ),
+        ]),
       ),
       const SizedBox(height: 12),
       Wrap(spacing: 8, runSpacing: 8, children: [

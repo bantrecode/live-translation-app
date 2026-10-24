@@ -418,6 +418,39 @@ Chọn các mục trong kế hoạch có giá trị thực tế nhất mà làm 
 
 ---
 
+## 2026-10-24 (Đợt 4) – Nâng cấp chức năng Tóm tắt nội dung AI toàn diện & chuyên nghiệp
+
+**Mục tiêu:** Nâng cấp chức năng tóm tắt từ khuôn mẫu 3 gạch đầu dòng cứng nhắc thành hệ thống phân tích & tổng hợp thông tin cao cấp: **Bảo toàn thông tin quan trọng > Giảm độ dài; Tự động thích ứng cấu trúc theo thể loại nội dung; Bảo toàn dữ kiện, số liệu, mốc thời gian, ngoại lệ; Tự đối chiếu kiểm tra chất lượng.**
+
+### Đã làm
+1. **Nâng cấp `summaryPrompt` ([`services.dart`](file:///d:/live%20translation%20app/lt_app/lib/core/services.dart)):**
+   - Xác lập nguyên tắc cốt lõi: Tóm tắt là tổ chức, cô đọng và làm rõ thông tin, không cắt xén thông tin có giá trị chỉ để làm ngắn lại.
+   - Bảo toàn 100% dữ kiện: số liệu, tỷ lệ %, tên riêng, công cụ, mốc thời gian, deadline, người phụ trách.
+   - Giữ nguyên các khái niệm, định nghĩa, cơ chế, lý giải, ví dụ, điều kiện loại trừ, cảnh báo và điểm chưa thống nhất.
+   - Phân biệt rõ ràng 3 trạng thái: [Đã xác nhận / Quyết định], [Đang thảo luận / Đề xuất], [Chưa giải quyết / Tồn đọng].
+   - **Tự động nhận diện ngữ cảnh và thích ứng cấu trúc:**
+     - *Cuộc họp / Dự án:* Bối cảnh $\rightarrow$ Trao đổi chi tiết $\rightarrow$ Quyết định $\rightarrow$ Điểm tồn đọng $\rightarrow$ Bảng Action Items (Việc, Người, Deadline, Kết quả).
+     - *Học tập / Bài giảng:* Mục tiêu $\rightarrow$ Khái niệm cốt lõi $\rightarrow$ Nguyên lý/Quy trình/Công thức $\rightarrow$ Ví dụ & Case Study $\rightarrow$ Kiến thức trọng tâm & Lưu ý tránh sai sót.
+     - *Thảo luận Kỹ thuật / Thiết kế:* Yêu cầu kỹ thuật $\rightarrow$ Các phương án đề xuất (ưu/nhược điểm) $\rightarrow$ Quyết định lựa chọn & Lý do $\rightarrow$ Ràng buộc, Rủi ro, Ngoại lệ $\rightarrow$ Next Steps.
+     - *Trao đổi công việc khác:* Tự xác định mạch logic tối ưu dựa trên dữ liệu thực tế.
+2. **Nâng cấp `_partPrompt` và thuật toán gộp mảnh dài ([`ai_router.dart`](file:///d:/live%20translation%20app/lt_app/lib/core/ai_router.dart)):**
+   - Với các bản ghi dài (> 6000 ký tự) khi xử lý cục bộ: Prompt trích xuất từng mảnh (`_partPrompt`) được tái thiết kế để lưu giữ toàn bộ dữ kiện, lập luận và số liệu.
+   - Khi gộp (`merge`), AI tổng hợp lại một cách mạch lạc, không làm rơi rụng chi tiết giữa các mảnh nối.
+   - Nâng `maxTokens` của LLM cục bộ lên 3000 và Claude lên 4096 tokens để tạo ra bản tổng hợp đầy đủ, không bị đứt đoạn giữa chừng.
+3. **Nâng giới hạn thời gian chờ Gemini (`timeout = 120s`):**
+   - Cho phép AI phân tích sâu và xuất bản tóm tắt chi tiết, dày dặn thông tin mà không lo lỗi timeout 75s trước đây.
+4. **Kiểm thử tự động:**
+   - Tạo bộ unit test [`test/summary_test.dart`](file:///d:/live%20translation%20app/lt_app/test/summary_test.dart) kiểm tra:
+     - Tính toàn vẹn của nguyên tắc bảo toàn thông tin trong prompt.
+     - Thuật toán `chunkTranscript` đảm bảo không rơi rụng bất kỳ dòng nào khi chia đoạn bản ghi dài.
+   - Tất cả unit tests đều vượt qua 100%.
+
+### Đóng gói & Triển khai
+- `flutter build windows --release` thành công.
+- Cập nhật trọn vẹn vào `dist/LiveTranslation/`.
+
+---
+
 ## Mẫu cho các lần sau
 
 ```

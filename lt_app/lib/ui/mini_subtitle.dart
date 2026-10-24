@@ -58,6 +58,8 @@ class _MiniSubtitleState extends State<MiniSubtitle> {
     final e = widget.engine;
     final running = e.state == EngineState.running;
     final fg = Color(s.subTextColor);
+    final isLight = fg.computeLuminance() > 0.5;
+    final textShadows = [Shadow(color: isLight ? const Color(0xDD000000) : const Color(0xCCFFFFFF), offset: const Offset(1, 1), blurRadius: 2.5)];
     final dim = fg.withValues(alpha: 0.6);
     final weight = s.subBold ? FontWeight.w600 : FontWeight.w400;
     final last = e.lines.length <= s.subLines ? e.lines : e.lines.sublist(e.lines.length - s.subLines);
@@ -65,7 +67,7 @@ class _MiniSubtitleState extends State<MiniSubtitle> {
     final children = <Widget>[];
     for (final l in last) {
       if (l.source == 'mic') {
-        children.add(Text('Tôi: ${l.original}', style: TextStyle(color: dim, fontSize: s.subFont * 0.85, fontWeight: weight, height: 1.3)));
+        children.add(Text('Tôi: ${l.original}', style: TextStyle(color: dim, fontSize: s.subFont * 0.85, fontWeight: weight, height: 1.3, shadows: textShadows)));
         continue;
       }
       final translated = l.translated;
@@ -92,8 +94,14 @@ class _MiniSubtitleState extends State<MiniSubtitle> {
         IconButton(color: dim, tooltip: tip, icon: Icon(i, size: 20), onPressed: f, visualDensity: VisualDensity.compact);
 
     return Scaffold(
-      backgroundColor: Color(s.subBgColor).withValues(alpha: s.subOpacity),
-      body: DragToMoveArea(
+      backgroundColor: Colors.transparent,
+      body: Container(
+        decoration: BoxDecoration(
+          color: Color(s.subBgColor).withValues(alpha: s.subOpacity),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: fg.withValues(alpha: 0.25), width: 1.2),
+        ),
+        child: DragToMoveArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 8, 6, 8),
           child: Row(children: [
@@ -121,6 +129,7 @@ class _MiniSubtitleState extends State<MiniSubtitle> {
             ]),
           ]),
         ),
+      ),
       ),
     );
   }
