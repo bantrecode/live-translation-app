@@ -158,9 +158,10 @@ Future<String> geminiGenerate(String key, String preferred, String prompt,
 
 /// A recognised line to improve.
 class RefineItem {
-  RefineItem(this.id, this.original, this.draft);
+  RefineItem(this.id, this.original, this.draft, {this.source = 'sys'});
   final int id;
   final String original, draft;
+  final String source; // 'sys' = English talk -> Vietnamese; 'mic' = Vietnamese talk -> English
 }
 
 class RefineResult {
@@ -168,23 +169,27 @@ class RefineResult {
   final String original, translation;
 }
 
-/// Asks Gemini to correct recognition errors (accents!) using the surrounding lines and to give a clear
-/// Vietnamese translation. Slow (10-30 s per call), so it is meant to run in the background.
+/// Asks Gemini to correct recognition errors (Vietnamese/English) using surrounding context and to give
+/// a clear, natural translation. Runs in the background without blocking the live transcription.
 Future<Map<int, RefineResult>> refineLines(String key, String model, List<RefineItem> items, {String glossary = ''}) async {
   final prompt = StringBuffer()
-    ..writeln('Below are consecutive lines of an automatic transcript of a live English talk. The speaker may have a strong '
-        'regional accent (for example Indian English), so the speech recognition made mistakes, and each line has a rough '
-        'machine translation into Vietnamese.')
-    ..writeln('For every line: (1) fix obvious recognition errors in the English using the meaning of the neighbouring '
-        'lines, without adding or removing content; (2) write a clear, natural Vietnamese translation of the corrected '
-        'English. Keep every id.');
+    ..writeln('Below are consecutive dialogue lines of an automatic bilingual meeting transcript (English and Vietnamese). '
+        'Speech recognition and machine translation may contain typos or rough phrasing. '
+        'For lines spoken by Partner (sys, English): (1) fix speech recognition errors in the original English using context; (2) provide a fluent, natural Vietnamese translation. '
+        'For lines spoken by Me (mic, Vietnamese): (1) fix speech recognition errors, diacritics, or misheard words in the original Vietnamese using context; (2) provide a fluent, natural English translation. '
+        'Preserve the original meaning, do not hallucinate, and keep all line ids.');
   if (glossary.trim().isNotEmpty) {
-    prompt.writeln('Preferred spellings (wrong=right):\n${glossary.trim()}');
+    prompt.writeln('Preferred spellings/glossary (wrong=right):\n${glossary.trim()}');
   }
   prompt
     ..writeln('Lines (JSON):')
     ..writeln(jsonEncode([
-      for (final i in items) {'id': i.id, 'english': i.original, 'rough_vietnamese': i.draft}
+      for (final i in items) {
+        'id': i.id,
+        'speaker': i.source == 'mic' ? 'me_vietnamese' : 'partner_english',
+        'original': i.original,
+        'rough_translation': i.draft,
+      }
     ]));
   final text = await geminiGenerate(
     key,
@@ -196,18 +201,18 @@ Future<Map<int, RefineResult>> refineLines(String key, String model, List<Refine
         'type': 'OBJECT',
         'properties': {
           'id': {'type': 'INTEGER'},
-          'english': {'type': 'STRING'},
-          'vietnamese': {'type': 'STRING'},
+          'original': {'type': 'STRING'},
+          'translation': {'type': 'STRING'},
         },
-        'required': ['id', 'english', 'vietnamese'],
+        'required': ['id', 'original', 'translation'],
       },
     },
   );
   final out = <int, RefineResult>{};
   for (final r in jsonDecode(text) as List) {
-    final english = (r['english'] as String? ?? '').trim();
-    final vi = (r['vietnamese'] as String? ?? '').trim();
-    if (english.isNotEmpty && vi.isNotEmpty) out[r['id'] as int] = RefineResult(english, vi);
+    final orig = (r['original'] as String? ?? r['english'] as String? ?? '').trim();
+    final trans = (r['translation'] as String? ?? r['vietnamese'] as String? ?? '').trim();
+    if (orig.isNotEmpty && trans.isNotEmpty) out[r['id'] as int] = RefineResult(orig, trans);
   }
   return out;
 }

@@ -101,17 +101,17 @@ Future<AiResult<String>> summarizeRouted(Settings s, LocalAi ai, String transcri
   throw Exception(errors.join('\n'));
 }
 
-const _refineLocalPrompt = 'Below are lines of an automatic transcript of a live English talk (the speaker may have a strong accent, '
-    'so there are recognition errors) with a rough Vietnamese translation. For every line, fix obvious English recognition errors '
-    'using the neighbouring lines, then give a clear natural Vietnamese translation of the corrected English. '
-    'Reply with JSON only: {"lines":[{"id":0,"english":"...","vietnamese":"..."}]} keeping every id.';
+const _refineLocalPrompt = 'Below are lines of an automatic bilingual meeting transcript (English and Vietnamese) with recognition errors and rough draft translations. '
+    'For lines spoken by partner_english: fix English recognition errors and provide natural Vietnamese translation. '
+    'For lines spoken by me_vietnamese: fix Vietnamese recognition errors and provide natural English translation. '
+    'Reply with JSON only: {"lines":[{"id":0,"original":"...","translation":"..."}]} keeping every id.';
 
 /// Corrects recognised English lines and rewrites their translation with the local model. Slow on CPU,
 /// so it works in small batches and is only used after recording has stopped.
 Future<Map<int, RefineResult>> refineLocal(LocalLlm llm, List<RefineItem> items) async {
   final text = await llm.generate(
     '$_refineLocalPrompt\n\n${jsonEncode([
-          for (final i in items) {'id': i.id, 'english': i.original, 'rough_vietnamese': i.draft}
+          for (final i in items) {'id': i.id, 'speaker': i.source == 'mic' ? 'me_vietnamese' : 'partner_english', 'original': i.original, 'rough_translation': i.draft}
         ])}',
     json: true,
     maxTokens: 1200,
@@ -121,9 +121,9 @@ Future<Map<int, RefineResult>> refineLocal(LocalLlm llm, List<RefineItem> items)
   final list = decoded is Map ? (decoded['lines'] as List? ?? const []) : decoded as List;
   for (final r in list) {
     final id = r['id'];
-    final english = (r['english'] as String? ?? '').trim();
-    final vi = (r['vietnamese'] as String? ?? '').trim();
-    if (id is int && english.isNotEmpty && vi.isNotEmpty) out[id] = RefineResult(english, vi);
+    final orig = (r['original'] as String? ?? r['english'] as String? ?? '').trim();
+    final trans = (r['translation'] as String? ?? r['vietnamese'] as String? ?? '').trim();
+    if (id is int && orig.isNotEmpty && trans.isNotEmpty) out[id] = RefineResult(orig, trans);
   }
   return out;
 }

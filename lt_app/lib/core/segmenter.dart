@@ -38,7 +38,7 @@ class Segmenter {
     this.speechRms = 250,
     this.adaptive = false,
     this.endSilenceSec = 0.8,
-    this.minSpeechSec = 0.4,
+    this.minSpeechSec = 0.3,
     this.maxSegmentSec = 10.0,
   });
 
@@ -97,7 +97,8 @@ class Segmenter {
       }
       // follow the background: drops quickly when it gets quieter, rises slowly (speech barely moves it)
       _noise += (lastRms - _noise) * (lastRms < _noise ? 0.3 : 0.01);
-      threshold = (_noise * 3).clamp(speechRms, speechRms * 3);
+      // Adaptive threshold: tracks background noise, but allows quiet speech in quiet environments
+      threshold = (_noise * 2.2).clamp(min(35.0, speechRms * 0.5), speechRms * 2.5);
     }
     final loud = lastRms > threshold;
     if (loud) {

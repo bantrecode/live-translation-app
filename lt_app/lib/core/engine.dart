@@ -39,7 +39,7 @@ class Engine extends ChangeNotifier {
 
   /// Must be called once before the first use (finds the bundled/downloaded offline models).
   Future<void> init() async {
-    localAi = LocalAi(await modelRoots());
+    localAi = LocalAi(await modelRoots(), settings: settings);
     router = TranslateRouter(localAi, translate,
         isOnline: () => network.online.value, onOnlineFailure: network.reportFailure);
     unawaited(network.start());
@@ -89,35 +89,44 @@ class Engine extends ChangeNotifier {
     notifyListeners();
   }
 
-  String? _cachedHotwordsPath;
-  Future<String> _ensureHotwordsFile() async {
-    if (_cachedHotwordsPath != null && File(_cachedHotwordsPath!).existsSync()) {
-      return _cachedHotwordsPath!;
-    }
-    final dir = await recordsDir();
-    final file = File('${dir.path}/hotwords_vi_en.txt');
-    if (!file.existsSync() || file.lengthSync() == 0) {
-      await file.writeAsString(
-        'hello\n'
-        'xin chào\n'
-        'thank you\n'
-        'cảm ơn\n'
-        'yes\n'
-        'no\n'
-        'vâng\n'
-        'dạ\n'
-        'đúng rồi\n',
-      );
-    }
-    _cachedHotwordsPath = file.path.replaceAll(r'\', '/');
-    return _cachedHotwordsPath!;
-  }
-
   static bool _hasVietnameseDiacritics(String text) {
     return RegExp(
       r'[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]',
       caseSensitive: false,
     ).hasMatch(text);
+  }
+
+  /// Checks whether an incoming segment should be stitched into the previous line
+  /// (e.g. speaker took a brief pause/breath in the middle of a sentence).
+  bool _shouldMergeWithPrevious(Line prev, String sourceId, double segStart, String newText) {
+    if (prev.source != sourceId) return false;
+    final timeGap = segStart - prev.seconds;
+    if (timeGap > 3.5 || timeGap < 0) return false;
+
+    final prevText = prev.original.trim();
+    if (prevText.isEmpty) return false;
+    if (prevText.length > 250) return false;
+
+    final endsWithTerminal = RegExp(r'[\.\?\!…]$').hasMatch(prevText);
+    final endsWithConnector = RegExp(
+      r'\b(and|or|but|to|that|in|on|at|for|with|of|is|are|was|were|so|because|if|as|với|và|hoặc|nhưng|để|cho|trong|tại|vì|là|thì|mà|của|về|nếu|khi|rằng)\s*$',
+      caseSensitive: false,
+    ).hasMatch(prevText);
+
+    final trimmedNew = newText.trim();
+    final startsWithLowercase = trimmedNew.isNotEmpty &&
+        trimmedNew[0].toLowerCase() == trimmedNew[0] &&
+        !RegExp(r'^[A-ZÀ-Ỹ0-9]').hasMatch(trimmedNew);
+
+    final startsWithConnector = RegExp(
+      r'^(and|or|but|to|that|with|in|on|at|for|because|với|và|hoặc|nhưng|để|cho|trong|tại|vì|là|thì|mà|của|về|nếu|rằng)\b',
+      caseSensitive: false,
+    ).hasMatch(trimmedNew);
+
+    if (endsWithConnector || startsWithConnector) return true;
+    if (!endsWithTerminal && (startsWithLowercase || timeGap <= 2.2)) return true;
+
+    return false;
   }
 
   Future<void> start({required Mode mode}) async {
@@ -179,8 +188,8 @@ class Engine extends ChangeNotifier {
             _clock,
             speechRms: settings.micRms,
             adaptive: true,
-            endSilenceSec: fast ? 0.6 : 1.0, // 600ms (chế độ phản hồi nhanh) hoặc 1000ms
-            minSpeechSec: fast ? 0.5 : 0.8,
+            endSilenceSec: fast ? 0.5 : 0.8, // 500ms dứt câu cắt dịch ngay
+            minSpeechSec: fast ? 0.25 : 0.35, // Cho phép nhận diện câu ngắn/từ ngắn tiếng Việt (Alo, Xin chào, Dạ, Vâng)
             maxSegmentSec: 12.0,
           );
         } else if (mode == Mode.meeting) {
@@ -190,8 +199,8 @@ class Engine extends ChangeNotifier {
                   _clock,
                   speechRms: settings.micRms,
                   adaptive: true,
-                  endSilenceSec: fast ? 0.5 : 0.8, // 500ms dứt lời cắt dịch ngay
-                  minSpeechSec: fast ? 0.35 : 0.5,
+                  endSilenceSec: fast ? 0.5 : 0.7, // 500ms dứt lời cắt dịch ngay
+                  minSpeechSec: fast ? 0.25 : 0.35, // Đón được cả câu ngắn tiếng Việt
                   maxSegmentSec: 10.0,
                 )
               : Segmenter(
@@ -199,7 +208,7 @@ class Engine extends ChangeNotifier {
                   speechRms: settings.speechRms,
                   adaptive: false,
                   endSilenceSec: fast ? 0.45 : 0.8, // 450ms Loa ngắt là dịch liền tức thì
-                  minSpeechSec: fast ? 0.3 : 0.4,
+                  minSpeechSec: fast ? 0.25 : 0.35,
                   maxSegmentSec: 10.0,
                 );
         } else {
@@ -209,7 +218,7 @@ class Engine extends ChangeNotifier {
             speechRms: settings.speechRms,
             adaptive: false,
             endSilenceSec: fast ? 0.45 : 0.8,
-            minSpeechSec: fast ? 0.3 : 0.4,
+            minSpeechSec: fast ? 0.25 : 0.35,
             maxSegmentSec: 10.0,
           );
         }
@@ -262,7 +271,6 @@ class Engine extends ChangeNotifier {
     final cutoff = elapsed - 20;
     final batch = pool
         .where((l) =>
-            l.source == 'sys' &&
             !l.refined &&
             l.translated != null &&
             l.translated != '(lỗi dịch)' &&
@@ -272,7 +280,10 @@ class Engine extends ChangeNotifier {
     if (batch.isEmpty) return 0;
     _refining = true;
     try {
-      final items = [for (var i = 0; i < batch.length; i++) RefineItem(i, batch[i].original, batch[i].translated!)];
+      final items = [
+        for (var i = 0; i < batch.length; i++)
+          RefineItem(i, batch[i].original, batch[i].translated!, source: batch[i].source)
+      ];
       Map<int, RefineResult> result;
       var by = 'Gemini';
       if (online) {
@@ -357,6 +368,14 @@ class Engine extends ChangeNotifier {
   }
 
   void _onBlock(String source, Int16List block) {
+    if (source == 'mic' && settings.micGain != 1.0) {
+      final gain = settings.micGain;
+      final boosted = Int16List(block.length);
+      for (var i = 0; i < block.length; i++) {
+        boosted[i] = (block[i] * gain).round().clamp(-32768, 32767);
+      }
+      block = boosted;
+    }
     final segmenter = _segmenters[source];
     if (segmenter == null) return;
     if (paused) {
@@ -366,7 +385,7 @@ class Engine extends ChangeNotifier {
     final seg = segmenter.feed(block);
     levels[source]!.value = levelMeter(segmenter.lastRms);
     if (segmenter.lastRms > (_peak[source] ?? 0)) _peak[source] = segmenter.lastRms;
-    if (source == 'mic' && micWarning.isNotEmpty && segmenter.lastRms > 80) {
+    if (source == 'mic' && micWarning.isNotEmpty && segmenter.lastRms > 60) {
       micWarning = ''; // signal appeared
       notifyListeners();
     }
@@ -397,15 +416,13 @@ class Engine extends ChangeNotifier {
 
       if (mode == Mode.faceToFace) {
         // Chế độ Gặp mặt: 1 mic thu xen kẽ cả 2 người
-        // Bắt buộc dùng model đa ngôn ngữ (small multilingual)
+        // Dùng model đa ngôn ngữ (small multilingual)
         // Cấu hình --language='' (trống) nhằm kích hoạt khả năng tự nhận diện Anh/Việt
-        // Kèm prompt mồi "hello xin chào thank you cảm ơn" và hotwords để định hướng tập trung 2 ngôn ngữ Anh - Việt
-        final hotwordsPath = await _ensureHotwordsFile();
+        // Kèm prompt mồi để định hướng tập trung 2 ngôn ngữ Anh - Việt
         const prompt = 'hello xin chào thank you cảm ơn';
         final heard = await _workers['mic']!.transcribe(
           '',
           seg.samples,
-          hotwordsFile: hotwordsPath,
           prompt: prompt,
         );
 
@@ -448,9 +465,17 @@ class Engine extends ChangeNotifier {
       if (original.isEmpty) return;
       final src = sources[sourceId]!;
       final text = collapseRepeats(applyGlossary(original, settings.glossary));
-      final line = Line(seg.start, sourceId, text);
-      final at = lines.indexWhere((l) => l.seconds > line.seconds);
-      lines.insert(at < 0 ? lines.length : at, line);
+      Line line;
+      final lastLine = lines.isNotEmpty ? lines.last : null;
+      if (settings.stitchSentences && lastLine != null && _shouldMergeWithPrevious(lastLine, sourceId, seg.start, text)) {
+        // Ghép đoạn ngắn thành câu trước khi dịch
+        lastLine.original = '${lastLine.original.trim()} ${text.trim()}';
+        line = lastLine;
+      } else {
+        line = Line(seg.start, sourceId, text);
+        final at = lines.indexWhere((l) => l.seconds > line.seconds);
+        lines.insert(at < 0 ? lines.length : at, line);
+      }
       notifyListeners();
 
       // translation runs on its own so the next segment can be recognised meanwhile

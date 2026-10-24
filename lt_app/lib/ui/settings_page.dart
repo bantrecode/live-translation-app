@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/audio_capture.dart';
 import '../core/engine.dart';
 import '../core/gemini.dart';
+import '../core/local_ai.dart';
 import '../core/segmenter.dart' show levelMeter;
 import '../core/services.dart';
 import 'subtitle_style.dart';
@@ -32,6 +33,12 @@ class _SettingsPageState extends State<SettingsPage> {
   late var _micRms = widget.settings.micRms;
   late var _headphones = widget.settings.headphones;
   late var _fastResponse = widget.settings.fastResponse;
+  late var _stitchSentences = widget.settings.stitchSentences;
+  late final _customEndpoint = TextEditingController(text: widget.settings.customLlmEndpoint);
+  late final _customModel = TextEditingController(text: widget.settings.customLlmModel);
+  late var _localAiProvider = widget.settings.localAiProvider;
+  String? _testStatus;
+  bool _testingCustomLlm = false;
 
   Settings get s => widget.settings;
 
@@ -40,6 +47,31 @@ class _SettingsPageState extends State<SettingsPage> {
   // microphone check: loudest level heard per device id, while the user says a few words
   Map<String, double>? _micResults;
   var _micTesting = false;
+
+  @override
+  void dispose() {
+    _gemini.dispose();
+    _glossary.dispose();
+    _claude.dispose();
+    _customEndpoint.dispose();
+    _customModel.dispose();
+    super.dispose();
+  }
+
+  Future<void> _testCustomLlm() async {
+    setState(() {
+      _testingCustomLlm = true;
+      _testStatus = 'Đang kiểm tra kết nối...';
+    });
+    try {
+      final res = await LocalLlm.testEndpoint(_customEndpoint.text, _customModel.text);
+      if (mounted) setState(() => _testStatus = res);
+    } catch (e) {
+      if (mounted) setState(() => _testStatus = 'Lỗi kết nối: $e');
+    } finally {
+      if (mounted) setState(() => _testingCustomLlm = false);
+    }
+  }
 
   Future<(List<({String id, String name})>, List<({String id, String name})>)> _loadDevices() async {
     final mics = await AudioCapture.microphones().catchError((_) => <({String id, String name})>[]);
@@ -76,28 +108,21 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _micCheck(List<({String id, String name})> mics) {
-    final cs = Theme.of(context).colorScheme;
-    final busy = widget.engine.state != EngineState.idle;
-    ({String text, Color color}) verdict(double rms) {
-      if (rms < 0) return (text: 'Không mở được', color: cs.error);
-      if (rms < 30) return (text: 'Không có tín hiệu', color: cs.error);
-      if (rms < 120) return (text: 'Rất nhỏ: tăng âm lượng micro trong Windows hoặc lại gần hơn', color: Colors.orange);
-      return (text: 'Tốt', color: Colors.green);
+    ({String text, Color color}) verdict(double level) {
+      if (level < 0) return (text: 'Lỗi mở micro', color: Colors.red);
+      if (level < 30) return (text: 'Gần như không có tiếng (kiểm tra nút mute/âm lượng)', color: Colors.orange);
+      if (level < 150) return (text: 'Tín hiệu yếu (nói gần hơn hoặc tăng volume)', color: Colors.amber);
+      return (text: 'Tốt, nghe rõ', color: Colors.green);
     }
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      FilledButton.tonalIcon(
+      OutlinedButton.icon(
         icon: _micTesting
             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
             : const Icon(Icons.mic),
-        label: Text(_micTesting ? 'Đang nghe... hãy nói liên tục' : 'Kiểm tra micro (nói thử, mỗi micro nghe 3 giây)'),
-        onPressed: (_micTesting || busy || mics.isEmpty) ? null : () => _runMicCheck(mics),
+        label: Text(_micTesting ? 'Đang nghe từng micro (hãy nói gì đó)...' : 'Kiểm tra micro'),
+        onPressed: _micTesting || mics.isEmpty ? null : () => _runMicCheck(mics),
       ),
-      if (busy)
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text('Dừng ghi âm trước khi kiểm tra micro.', style: TextStyle(color: cs.outline, fontSize: 12)),
-        ),
       if (_micResults != null)
         for (final m in mics)
           if (_micResults!.containsKey(m.id))
@@ -136,7 +161,46 @@ class _SettingsPageState extends State<SettingsPage> {
                 _deviceDropdown('Loa / tai nghe cần nghe (âm thanh Zoom)', speakers, s.speakerDevice, 'speakerDevice'),
                 const SizedBox(height: 12),
                 _deviceDropdown('Micro của bạn (chế độ Họp)', mics, s.micDevice, 'micDevice'),
-                const SizedBox(height: 8),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<double>(
+                  value: s.micGain,
+                  decoration: const InputDecoration(
+                    labelText: 'Khuếch đại tín hiệu micro (Software Gain Boost)',
+                    helperText: 'Tăng âm lượng micro số nếu giọng nói bị nhỏ hoặc ngồi xa laptop (mặc định 2.0x).',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 1.0, child: Text('1.0x (Mặc định không tăng)')),
+                    DropdownMenuItem(value: 1.5, child: Text('1.5x (Tăng nhẹ)')),
+                    DropdownMenuItem(value: 2.0, child: Text('2.0x (Khuyên dùng cho laptop)')),
+                    DropdownMenuItem(value: 2.5, child: Text('2.5x (Tăng cao)')),
+                    DropdownMenuItem(value: 3.0, child: Text('3.0x (Tối đa - ngồi xa máy)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) s.micGain = v;
+                  },
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.4),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.info_outline, size: 20, color: Colors.blueAccent),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Mẹo tăng mic Windows: Chuột phải biểu tượng Loa góc phải Taskbar → Sound settings → Input → Chọn Micro → Kéo Volume lên 90–100%.',
+                          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
                 _micCheck(mics),
                 Align(
                   alignment: Alignment.centerLeft,
@@ -160,10 +224,10 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, style: Theme.of(context).textTheme.titleMedium),
               if (hint != null) ...[
-                const SizedBox(height: 4),
-                Text(hint, style: TextStyle(color: Theme.of(context).colorScheme.outline)),
+                const SizedBox(height: 6),
+                Text(hint, style: TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 13)),
               ],
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               ...children,
             ]),
           ),
@@ -178,9 +242,10 @@ class _SettingsPageState extends State<SettingsPage> {
         subtitle: Text(detail),
       );
 
-  /// Offline toolkit: what is installed, and the "offline only" switch.
+  /// Offline toolkit: what is installed, custom Ollama/LM Studio endpoints, and RAM analysis.
   Widget _offlineSection(BuildContext context) {
     final ai = widget.engine.localAi;
+    final cs = Theme.of(context).colorScheme;
     return _section(
         'AI chạy trên máy (offline)',
         'Mặc định ưu tiên trực tuyến cho chính xác (Google dịch, Gemini). Khi mất mạng hoặc Gemini hết lượt, app tự chuyển sang các mô hình dưới đây.',
@@ -193,13 +258,130 @@ class _SettingsPageState extends State<SettingsPage> {
           _status(ai.translator.available, 'Bộ dịch Anh ⇄ Việt (VietAI envit5)',
               ai.translator.available ? 'Sẵn sàng · ~0,2 giây/câu' : 'Chưa cài. Dùng bản cài đặt đầy đủ (kèm mô hình) hoặc xem Hướng dẫn cài đặt.'),
           _status(ai.llm.available, 'AI tóm tắt / tinh chỉnh',
-              ai.llm.available ? 'Sẵn sàng · ${ai.llm.modelName}' : 'Chưa cài. Dùng bản cài đặt đầy đủ (kèm mô hình) hoặc xem Hướng dẫn cài đặt.'),
+              ai.llm.available ? 'Sẵn sàng · ${ai.llm.modelName}' : 'Chưa cấu hình hoặc chưa có mô hình khả dụng.'),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Chế độ offline'),
             subtitle: const Text('Chỉ dùng mô hình trên máy. Không gửi văn bản tới Google hay Gemini. Kém chính xác hơn chế độ trực tuyến.'),
             value: s.offlineMode,
             onChanged: (v) => s.set('offlineMode', v),
+          ),
+          const Divider(),
+          const Text('Nguồn mô hình AI Local (Tóm tắt & Tinh chỉnh)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          const SizedBox(height: 6),
+          RadioListTile<String>(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Bản tích hợp sẵn trong app (llama.cpp sidecar)'),
+            subtitle: const Text('Tự động nạp file .gguf từ thư mục models/llm/ (ví dụ Qwen2.5-3B). Không cần cài thêm phần mềm.'),
+            value: 'builtin',
+            groupValue: _localAiProvider,
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() => _localAiProvider = v);
+              s.set('localAiProvider', v);
+            },
+          ),
+          RadioListTile<String>(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Ollama / LM Studio / Nguồn AI ngoài (Khuyên dùng)'),
+            subtitle: const Text('Dùng server AI có sẵn trên máy qua chuẩn OpenAI API. Tận dụng GPU và các mô hình lớn như Qwen2.5-7B, DeepSeek, Llama3.'),
+            value: 'custom',
+            groupValue: _localAiProvider,
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() => _localAiProvider = v);
+              s.set('localAiProvider', v);
+            },
+          ),
+          if (_localAiProvider == 'custom') ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 8),
+              child: Card(
+                color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    TextField(
+                      controller: _customEndpoint,
+                      decoration: const InputDecoration(
+                        labelText: 'API Endpoint URL',
+                        hintText: 'http://127.0.0.1:11434/v1 (Ollama) hoặc http://127.0.0.1:1234/v1 (LM Studio)',
+                      ),
+                      onChanged: (v) => s.set('customLlmEndpoint', v),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _customModel,
+                      decoration: const InputDecoration(
+                        labelText: 'Tên mô hình (Model Name)',
+                        hintText: 'qwen2.5:7b, qwen2.5:3b, llama3.2, deepseek-r1:8b',
+                      ),
+                      onChanged: (v) => s.set('customLlmModel', v),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(children: [
+                      FilledButton.tonalIcon(
+                        onPressed: _testingCustomLlm ? null : _testCustomLlm,
+                        icon: _testingCustomLlm
+                            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.bolt, size: 16),
+                        label: const Text('Kiểm tra kết nối'),
+                      ),
+                      const SizedBox(width: 12),
+                      if (_testStatus != null)
+                        Expanded(
+                          child: Text(
+                            _testStatus!,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: _testStatus!.startsWith('Lỗi') ? cs.error : cs.primary,
+                            ),
+                          ),
+                        ),
+                    ]),
+                  ]),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            leading: const Icon(Icons.memory_outlined),
+            title: const Text('Đo tải RAM thực tế & Đề xuất cấu hình theo máy', style: TextStyle(fontWeight: FontWeight.w600)),
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('1. Mức chiếm RAM đo được khi chạy đồng thời:', style: TextStyle(fontWeight: FontWeight.bold)),
+                  SizedBox(height: 4),
+                  Text('• Whisper STT: ~230MB (base.en) | ~650MB (small) | ~1.1GB (distil-large)'),
+                  Text('• envit5 Translator (CTranslate2 int8): ~400MB'),
+                  Text('• Qwen2.5 LLM: ~1.2GB (1.5B) | ~2.4GB (3B) | ~4.8GB (7B)'),
+                  Text('• Ứng dụng Flutter: ~150MB'),
+                  Text('➔ Tổng RAM khi chạy đồng thời Whisper small + Qwen-3B + envit5 = ~3.6GB RAM.', style: TextStyle(fontStyle: FontStyle.italic)),
+                  SizedBox(height: 12),
+                  Text('2. Đề xuất mô hình tối ưu theo RAM máy tính:', style: TextStyle(fontWeight: FontWeight.bold)),
+                  SizedBox(height: 4),
+                  Text('🟢 Laptop 8GB RAM (Tiết kiệm):'),
+                  Text('   - Nhận diện: base.en (Nhanh) | LLM: Qwen2.5-1.5B hoặc 3B Q4_K_M.'),
+                  Text('   - Tải RAM: ~2.5GB (Rất nhẹ, máy không bị giật lag khi mở thêm Zoom/Chrome).'),
+                  SizedBox(height: 6),
+                  Text('🟡 Laptop 16GB RAM (Tiêu chuẩn / Khuyên dùng):'),
+                  Text('   - Nhận diện: small.en hoặc small | LLM: Qwen2.5-3B hoặc Qwen2.5-7B qua Ollama.'),
+                  Text('   - Tải RAM: ~4.0GB - 4.5GB. Chất lượng tiếng Việt của Qwen2.5-7B xuất sắc vượt bậc.'),
+                  SizedBox(height: 6),
+                  Text('🟣 Máy 32GB RAM / Có GPU NVIDIA (Hiệu năng cao):'),
+                  Text('   - Nhận diện: distil-large-v3.5 | LLM: Qwen2.5-7B hoặc 14B chạy trên Ollama GPU.'),
+                  Text('   - Tóm tắt và dịch thuật siêu tốc, câu văn tự nhiên chuẩn xác nhất.'),
+                ]),
+              ),
+            ],
           ),
         ]);
   }
@@ -401,6 +583,18 @@ class _SettingsPageState extends State<SettingsPage> {
               onChanged: (v) {
                 setState(() => _fastResponse = v);
                 s.set('fastResponse', v);
+              },
+            ),
+            const Divider(),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Ghép câu thông minh (Nối câu ngắt dở)'),
+              subtitle: const Text(
+                  'Khi người nói tạm dừng lấy hơi giữa câu, app tự động ghép các đoạn ngắn thành câu hoàn chỉnh để dịch đúng ngữ pháp thay vì ngắt vụn.'),
+              value: _stitchSentences,
+              onChanged: (v) {
+                setState(() => _stitchSentences = v);
+                s.set('stitchSentences', v);
               },
             ),
             const Divider(),

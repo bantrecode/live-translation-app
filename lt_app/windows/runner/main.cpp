@@ -17,6 +17,16 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
+  // Search application directory first for bundled DLLs (onnxruntime.dll, sherpa-onnx-c-api.dll)
+  wchar_t exePath[MAX_PATH];
+  if (GetModuleFileNameW(nullptr, exePath, MAX_PATH)) {
+    wchar_t *lastSlash = wcsrchr(exePath, L'\\');
+    if (lastSlash) {
+      *lastSlash = L'\0';
+      SetDllDirectoryW(exePath);
+    }
+  }
+
   flutter::DartProject project(L"data");
 
   std::vector<std::string> command_line_arguments =

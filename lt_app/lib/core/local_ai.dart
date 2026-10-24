@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import 'kill_on_exit.dart';
+import 'services.dart';
 
 /// Offline components, found under any of the model roots (first the folder shipped next to the exe,
 /// then the per-user download folder):
@@ -89,10 +90,12 @@ class LocalTranslator {
   }
 }
 
-/// Offline LLM through llama.cpp's llama-server (OpenAI-compatible API on localhost).
+/// Offline LLM: supports both bundled llama.cpp (llama-server.exe + GGUF) and external
+/// OpenAI-compatible local endpoints like Ollama (http://127.0.0.1:11434/v1) or LM Studio.
 class LocalLlm {
-  LocalLlm(this.roots);
+  LocalLlm(this.roots, {this.settings});
   final List<String> roots;
+  final Settings? settings;
 
   Process? _proc;
   int? _port;
@@ -110,14 +113,57 @@ class LocalLlm {
     return null;
   }
 
-  bool get available => _exe != null && _model != null;
+  bool get isCustom => settings?.localAiProvider == 'custom';
 
-  /// Short model name for display, e.g. "qwen2.5-3b-instruct-q4_k_m".
+  bool get available {
+    if (isCustom) {
+      return (settings?.customLlmEndpoint.trim().isNotEmpty ?? false);
+    }
+    return _exe != null && _model != null;
+  }
+
+  /// Short model name for display, e.g. "qwen2.5-3b-instruct-q4_k_m" or "Ollama (qwen2.5:7b)".
   String get modelName {
+    if (isCustom) {
+      final m = settings?.customLlmModel.trim() ?? 'default';
+      return 'Ollama/LM Studio ($m)';
+    }
     final m = _model;
     if (m == null) return '';
     final name = m.replaceAll('\\', '/').split('/').last;
     return name.endsWith('.gguf') ? name.substring(0, name.length - 5) : name;
+  }
+
+  /// Tests an external OpenAI-compatible local endpoint (e.g. Ollama, LM Studio).
+  static Future<String> testEndpoint(String endpoint, String model, {String apiKey = ''}) async {
+    final cleanEndpoint = endpoint.trim().replaceAll(RegExp(r'/+$'), '');
+    final url = cleanEndpoint.endsWith('/chat/completions') ? cleanEndpoint : '$cleanEndpoint/chat/completions';
+    final headers = {
+      'content-type': 'application/json',
+      if (apiKey.trim().isNotEmpty) 'authorization': 'Bearer ${apiKey.trim()}',
+    };
+    final sw = Stopwatch()..start();
+    final res = await http.post(
+      Uri.parse(url),
+      headers: headers,
+      body: jsonEncode({
+        'model': model.trim().isEmpty ? 'default' : model.trim(),
+        'messages': [
+          {'role': 'user', 'content': 'Chào bạn, trả lời 1 từ: OK.'},
+        ],
+        'max_tokens': 15,
+        'temperature': 0.1,
+      }),
+    ).timeout(const Duration(seconds: 10));
+
+    if (res.statusCode != 200) {
+      throw Exception('Lỗi HTTP ${res.statusCode}: ${res.body}');
+    }
+    final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final choices = data['choices'] as List;
+    if (choices.isEmpty) throw Exception('Máy chủ không trả về kết quả');
+    final reply = (choices[0]['message']['content'] as String).trim();
+    return 'Kết nối thành công (${sw.elapsedMilliseconds}ms): $reply';
   }
 
   Future<void> _start() async {
@@ -156,7 +202,42 @@ class LocalLlm {
   }
 
   Future<String> generate(String prompt, {String? system, bool json = false, int maxTokens = 1500}) async {
-    if (!available) throw Exception('Chưa có AI chạy trên máy (llama.cpp + mô hình GGUF)');
+    if (!available) throw Exception('Chưa có AI chạy trên máy (llama.cpp + mô hình GGUF hoặc Ollama)');
+
+    if (isCustom) {
+      final endpoint = settings!.customLlmEndpoint.trim().replaceAll(RegExp(r'/+$'), '');
+      final url = endpoint.endsWith('/chat/completions') ? endpoint : '$endpoint/chat/completions';
+      final model = settings!.customLlmModel.trim().isEmpty ? 'default' : settings!.customLlmModel.trim();
+      final headers = {
+        'content-type': 'application/json',
+        if (settings!.customLlmApiKey.trim().isNotEmpty) 'authorization': 'Bearer ${settings!.customLlmApiKey.trim()}',
+      };
+
+      final res = await http.post(
+        Uri.parse(url),
+        headers: headers,
+        body: jsonEncode({
+          'model': model,
+          'messages': [
+            if (system != null) {'role': 'system', 'content': system},
+            {'role': 'user', 'content': prompt},
+          ],
+          'temperature': 0.2,
+          'max_tokens': maxTokens,
+          if (json) 'response_format': {'type': 'json_object'},
+        }),
+      ).timeout(const Duration(minutes: 5));
+
+      if (res.statusCode != 200) {
+        throw Exception('Custom Local AI ($model) lỗi ${res.statusCode}: ${res.body}');
+      }
+      final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final choices = data['choices'] as List;
+      if (choices.isEmpty) throw Exception('Custom Local AI không trả lời');
+      return (choices[0]['message']['content'] as String).trim();
+    }
+
+    // Built-in llama-server
     await (_starting ??= _start());
     final res = await http
         .post(
@@ -186,9 +267,9 @@ class LocalLlm {
 
 /// The offline toolkit shared by the whole app.
 class LocalAi {
-  LocalAi(List<String> roots)
+  LocalAi(List<String> roots, {Settings? settings})
       : translator = LocalTranslator(roots),
-        llm = LocalLlm(roots);
+        llm = LocalLlm(roots, settings: settings);
   final LocalTranslator translator;
   final LocalLlm llm;
 

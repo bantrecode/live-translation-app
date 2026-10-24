@@ -84,11 +84,17 @@ class Settings extends ChangeNotifier {
 
   /// Minimum loudness (int16 RMS) of microphone speech. Lower than the system-audio value because a
   /// laptop microphone hears people from a distance, much quieter than digital audio.
-  double get micRms => _p.getDouble('micRms') ?? 100;
+  double get micRms => _p.getDouble('micRms') ?? 50;
+
+  /// Software gain multiplier for microphone input (1.0 = raw, 1.5x, 2.0x, 3.0x).
+  double get micGain => _p.getDouble('micGain') ?? 2.0;
+  set micGain(double v) => set('micGain', v);
   /// Wearing headphones: the microphone cannot hear the speakers, so no echo filtering is needed.
   bool get headphones => _p.getBool('headphones') ?? false;
   /// Low-latency response: cuts segments after ~0.45s of silence instead of 1.0s, translating almost immediately.
   bool get fastResponse => _p.getBool('fastResponse') ?? true;
+  /// Merges short adjacent fragments of the same speaker into one coherent sentence before translating.
+  bool get stitchSentences => _p.getBool('stitchSentences') ?? true;
   /// Lines of `wrong=right` used to fix words Whisper keeps mishearing (names, jargon).
   String get glossary => _p.getString('glossary') ?? '';
   /// Gemini model for summaries and refinement. The -latest alias survives model retirements.
@@ -97,6 +103,21 @@ class Settings extends ChangeNotifier {
   bool get refine => _p.getBool('refine') ?? true;
   /// Offline mode: never call Google/Gemini/Claude; use the models on this computer only.
   bool get offlineMode => _p.getBool('offlineMode') ?? false;
+
+  /// Local AI provider: 'builtin' (bundled llama.cpp + GGUF) or 'custom' (Ollama / LM Studio / local server).
+  String get localAiProvider => _p.getString('localAiProvider') ?? 'builtin';
+
+  /// Custom OpenAI-compatible endpoint for local LLMs (e.g. http://127.0.0.1:11434/v1 for Ollama).
+  String get customLlmEndpoint => _p.getString('customLlmEndpoint') ?? 'http://127.0.0.1:11434/v1';
+
+  /// Custom model name for Ollama / LM Studio (e.g. qwen2.5:7b, qwen2.5:3b, llama3.2).
+  String get customLlmModel => _p.getString('customLlmModel') ?? 'qwen2.5:7b';
+
+  /// Optional API key for custom endpoint (usually empty for Ollama).
+  String get customLlmApiKey => _p.getString('customLlmApiKey') ?? '';
+
+  /// Hardware recommendation profile: '8gb', '16gb', '32gb'.
+  String get hardwareProfile => _p.getString('hardwareProfile') ?? '16gb';
   /// Chosen capture devices; empty means the Windows default.
   String get micDevice => _p.getString('micDevice') ?? '';
   String get speakerDevice => _p.getString('speakerDevice') ?? '';

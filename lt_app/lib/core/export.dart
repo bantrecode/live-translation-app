@@ -279,5 +279,5 @@ List<int> toDocx(List<TranscriptEntry> entries, {String title = 'Bản ghi cuộ
   add('word/document.xml', docBuilder.toString());
 
   final zipEncoder = ZipEncoder();
-  return zipEncoder.encode(archive)!;
+  return zipEncoder.encode(archive);
 }

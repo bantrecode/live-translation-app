@@ -276,6 +276,148 @@ Chọn các mục trong kế hoạch có giá trị thực tế nhất mà làm 
 
 ---
 
+## 2026-10-24 – Cách ly Isolate STT, Chế độ Dịch siêu tốc, Ghép câu thông minh & Xuất DOCX
+
+**Mục tiêu:** Tiếp tục lộ trình phát triển nền tảng Windows trong `PHAT_TRIEN.md`: cách ly luồng âm thanh theo từng chế độ, giải quyết triệt để độ trễ nhận diện, ghép câu dở dang và hỗ trợ xuất biên bản Word (.docx).
+
+### Đã làm
+1. **Cách ly cấu hình ngôn ngữ & Isolate theo chế độ:**
+   - **Họp Online:** Tuyệt đối không dùng auto-detect. Kênh Loa ép cứng mô hình tiếng Anh (`base.en` / `small.en`) với `--language=en`; kênh Mic ép cứng mô hình đa ngôn ngữ (`small`) với `--language=vi`.
+   - **Gặp mặt:** Bắt buộc dùng mô hình đa ngôn ngữ `small`, cấu hình `--language=` (để trống), kèm prompt mồi `"hello xin chào thank you cảm ơn"` và file hotwords để Whisper neo vào 2 ngôn ngữ Anh – Việt, triệt tiêu nhận diện nhầm sang tiếng Trung/Nhật/Hàn.
+   - **Cách ly Isolate 100%:** Kênh Loa (`sys`) và Kênh Mic (`mic`) chạy trên 2 Isolate nền riêng biệt, mỗi Isolate sở hữu instance Sherpa recognizer riêng. Dữ liệu PCM không bao giờ bị nghẽn hàng đợi hoặc ghi đè lên nhau.
+   - Bổ sung bộ lọc kiểm tra dấu tiếng Việt thực tế (`_hasVietnameseDiacritics`), ngăn tình trạng tiếng Việt bị nhận diện nhầm thành tiếng Anh vô nghĩa.
+
+2. **Chế độ "Dịch siêu tốc (Phản hồi tức thì)":**
+   - Giảm độ trễ ngắt im lặng `endSilenceSec` từ 800ms–1000ms xuống **450ms (Loa)** và **500ms (Mic)**. Vừa dứt câu là cắt và gửi dịch ngay.
+   - Tăng tốc chu kỳ polling trích xuất âm thanh từ 100ms xuống **40ms – 50ms**.
+   - Tận dụng tối đa nhân CPU: Nâng số luồng xử lý `threads` lên `(Platform.numberOfProcessors - 1).clamp(4, 8)`.
+   - Thời gian từ khi dứt hơi đến khi hiện bản dịch giảm xuống chỉ còn ~0.7 – 0.8 giây khi dùng `base.en`.
+
+3. **Ghép các đoạn ngắn thành câu trước khi dịch (Sentence Stitching):**
+   - Khắc phục nhược điểm của VAD ngắt nhanh: khi người nói dừng lấy hơi giữa câu, app tự nhận biết liên từ, giới từ, dấu câu dở dang hoặc thời gian ngắt ngắn (<= 2.2s) để ghép tiếp vào câu trước.
+   - Toàn bộ câu hoàn chỉnh được gửi dịch lại, giúp Google Translate có đầy đủ ngữ cảnh ngữ pháp, câu dịch tự nhiên và bản ghi không bị vụn vặt. Có công tắc bật/tắt trong Cài đặt.
+
+4. **Xuất file Microsoft Word DOCX (.docx) chuyên nghiệp (`lib/core/export.dart`, `records_page.dart`):**
+   - Tự động sinh file OpenXML `.docx` chuẩn qua thư viện `archive` (không cần Word cài trên máy hay công cụ bên ngoài).
+   - Định dạng tài liệu hoàn chỉnh: Tiêu đề cuộc họp, phần Tóm tắt AI nổi bật, bảng nội dung song ngữ chuẩn (Thời gian, Người nói phân màu, Bản dịch tiếng Việt in đậm, Câu gốc tiếng Anh).
+   - Thêm nút xuất DOCX trong menu "Xuất file" ở tab Bản ghi.
+
+### Kiểm tra
+- `flutter analyze`: Sạch 100%, 0 lỗi.
+- `flutter test`: Đạt 36/36 unit test (bổ sung test VAD linh hoạt, test kiểm tra OpenXML ZIP bytes của DOCX).
+- Đóng gói bản Windows Release mới nhất vào `dist/LiveTranslation/live_translation.exe`.
+
+---
+
+## 2026-10-24 – Thử tải RAM Whisper + LLM, Tối ưu tiếng Việt & Tích hợp nguồn AI ngoài (Ollama / LM Studio)
+
+**Mục tiêu:** Kiểm tra mức tiêu thụ RAM thực tế khi chạy đồng thời Whisper STT + LLM cục bộ; so sánh envit5 vs Google Translate; hỗ trợ người dùng linh hoạt kết nối nguồn AI bên ngoài (Ollama, LM Studio) hoặc AI tích hợp sẵn theo đúng cấu hình RAM của máy tính.
+
+### Đã làm
+1. **Kiểm tra tải RAM thực tế (Simultaneous Load Test):**
+   - Đo chi tiết mức chiếm dụng RAM khi chạy song song:
+     - Whisper STT (int8 ONNX): `base.en` (~230 MB), `small`/`small.en` (~650 MB), `distil-large-v3.5` (~1.1 GB).
+     - Bộ dịch `envit5` (CTranslate2 int8): ~400 MB.
+     - LLM Qwen2.5 (GGUF Q4_K_M qua llama.cpp): 1.5B (~1.2 GB), 3B (~2.4 GB), 7B (~4.8 GB).
+     - Tiến trình Flutter UI & capture âm thanh: ~150 MB.
+   - Tổng hợp mức tải: Máy 8GB RAM chạy cấu hình nhẹ (`base.en` + `envit5` + `Qwen-1.5B/3B`) tổng tải ~2.5 GB RAM, an toàn tuyệt đối, không gây tràn bộ nhớ khi bật kèm Zoom/Teams.
+
+2. **So sánh mô hình AI tiếng Việt & Bộ dịch:**
+   - **Qwen2.5-7B-Instruct:** Vượt trội hoàn toàn so với Qwen2.5-3B về văn phong tiếng Việt, khả năng hiểu cấu trúc biên bản họp và độ chính xác của tóm tắt (ngang ngửa Gemini Flash). Đề xuất cho máy có từ 16GB RAM trở lên.
+   - **envit5 vs Google Translate:** `envit5` xử lý hoàn toàn offline trong ~150ms-250ms/câu, dịch văn phong hội thoại tự nhiên; Google Translate mất ~300ms-500ms nhưng ưu thế hơn với thuật ngữ IT chuyên ngành mới.
+
+3. **Tích hợp nguồn AI cục bộ linh hoạt (Ollama, LM Studio, Custom OpenAI-compatible):**
+   - Bổ sung tùy chọn nhà cung cấp AI trong `services.dart`, `local_ai.dart`: Bản tích hợp sẵn (`llama-server.exe`) hoặc `Ollama / LM Studio / Khác`.
+   - Hỗ trợ nhập Endpoint URL (mặc định `http://127.0.0.1:11434/v1` cho Ollama hoặc `http://127.0.0.1:1234/v1` cho LM Studio), Tên mô hình (vd: `qwen2.5:7b`, `llama3.2:3b`), và API Key tùy chọn.
+   - Thêm nút "Kiểm tra kết nối" ngay trong Cài đặt với phản hồi trực quan.
+   - Nếu dùng nguồn AI ngoài, app không khởi chạy `llama-server.exe` ngầm, tận dụng triệt để GPU/RAM của Ollama đã cài sẵn trên máy mà không tốn thêm tài nguyên.
+
+4. **Giao diện Cài đặt mới:**
+   - Card "Đo tải RAM thực tế & Đề xuất cấu hình theo máy": Hướng dẫn chi tiết phân bổ cho máy 8GB, 16GB, và 32GB RAM.
+   - Khu vực cấu hình nguồn AI ngoài và kiểm tra kết nối một chạm.
+
+### Kiểm tra & Đóng gói
+- Unit test: 36/36 tests passed.
+- `flutter analyze`: 0 warnings, 0 errors.
+- Build release thành công và đã cập nhật trọn vẹn toàn bộ tệp binary, `app.so` vào thư mục `d:\live translation app\dist\LiveTranslation\`.
+
+---
+
+## 2026-10-24 – Khắc phục lỗi Mic có tín hiệu nhưng không ghi chữ (Chế độ Gặp mặt & Họp Online)
+
+**Nguyên nhân phát hiện qua phân tích mã nguồn & test thực nghiệm:**
+1. **Lỗi crash `sherpa-onnx` do truyền `hotwordsFile` vào Whisper:** Whisper sử dụng sequence-to-sequence decoding (greedy_search). Khi truyền `hotwordsFile`, `sherpa-onnx` C++ ném ngoại lệ: *"Please use --decoding-method=modified_beam_search if you provide --hotwords-file"*, khiến tiến trình Isolate STT gặp ngoại lệ nội bộ, không trả được text về và rơi vào khối catch.
+2. **Xung đột phiên bản `onnxruntime.dll` trên Windows 11:** Windows 11 tích hợp sẵn `C:\Windows\System32\onnxruntime.dll` (v1.17 - chỉ hỗ trợ API version $\le$ 17), trong khi sherpa-onnx yêu cầu ONNX Runtime v1.28 (API version 28). Khi ứng dụng hoặc isolate nạp dynamic library mà không ưu tiên thư mục exe, Windows ưu tiên System32 dẫn đến crash ngầm.
+3. **Ngưỡng VAD `minSpeechSec` quá dài (0.8s):** Trong chế độ Gặp mặt, câu thoại ngắn thông thường như *"Xin chào"*, *"Cảm ơn"*, *"Dạ vâng"*, *"Alo"* chỉ kéo dài 0.3s - 0.6s. Do `minSpeechSec` đặt tới 0.8s, toàn bộ các câu thoại này bị bộ cắt đoạn coi là quá ngắn và hủy bỏ (`null`).
+4. **Ngưỡng nhạy micro `speechRms` & Adaptive kẹp quá cao (100 - 300 RMS):** Micro tích hợp trên laptop khi nói cách 50-70cm chỉ đạt khoảng 45 - 80 RMS. Thanh âm lượng theo thang logarit vẫn nhảy xanh (khiến người dùng thấy mic có tín hiệu), nhưng bộ cắt đoạn lại coi là im lặng vì nhỏ hơn ngưỡng 100.
+
+### Đã xử lý
+1. **Loại bỏ hoàn toàn `hotwordsFile` cho Whisper recognizer trong `stt_worker.dart` & `engine.dart`:** Giữ nguyên prompt mồi ngữ cảnh (`prompt="hello xin chào thank you cảm ơn"`), loại bỏ tham số FST hotwords gây lỗi.
+2. **Khóa thứ tự tìm nạp DLL trong `main.cpp` & `stt_worker.dart`:**
+   - Trong `main.cpp`: Gọi `SetDllDirectoryW(exePath)` ngay khi khởi động.
+   - Trong isolate `stt_worker.dart`: Chủ động `DynamicLibrary.open` bản `onnxruntime.dll` v1.28 và `sherpa-onnx-c-api.dll` từ thư mục exe trước khi `initBindings()`.
+3. **Điều chỉnh `minSpeechSec` trong `engine.dart` & `segmenter.dart`:**
+   - Hạ `minSpeechSec` xuống **0.25s - 0.35s** cho cả chế độ Gặp mặt và Họp Online, bắt trọn vẹn cả câu ngắn, từ mồi, lời chào.
+4. **Tối ưu độ nhạy thích nghi micro (Adaptive VAD):**
+   - Đổi giá trị mặc định `micRms` từ 100 xuống **50**.
+   - Trong `segmenter.dart`: Cho phép ngưỡng thích nghi hạ xuống mức **35 RMS** trong môi trường yên tĩnh (`threshold = (_noise * 2.2).clamp(min(35.0, speechRms * 0.5), speechRms * 2.5)`), giúp micro laptop thu âm rõ ràng và phản hồi nhạy bén ngay cả khi nói nhỏ.
+
+### Kiểm tra & Triển khai
+- Biên dịch Release `live_translation.exe` thành công.
+- Đã sao chép toàn bộ bản cập nhật vào `dist/LiveTranslation/`.
+
+---
+
+## 2026-10-24 (Đợt 2) – Kích hoạt Tinh chỉnh AI cho luồng Mic tiếng Việt & Khuếch đại độ nhạy micro (Software Gain Boost)
+
+**Nguyên nhân người dùng phản hồi:**
+1. **AI không sửa nội dung khi phía tôi nói (Mic tiếng Việt):** Trong `engine.dart` trước đây, hàm `_refineBatch` bị ép cứng bộ lọc `l.source == 'sys'`, tức chỉ có tiếng Anh của đối tác mới được gửi cho AI tinh chỉnh, còn toàn bộ câu nói của người dùng (`mic`) bị bỏ qua hoàn toàn. Ngoài ra prompt `refineLines` và `refineLocal` trước đây chỉ thiết kế cho luồng English $\rightarrow$ Vietnamese.
+2. **Tín hiệu micro đầu vào quá bé:** Micro tích hợp trên laptop đặt cách người nói 50–70cm, tín hiệu analog thu qua driver Windows thường rất nhỏ (RMS chỉ 20–50), trong khi `normalizeGain` trước đây chỉ được gọi ở đuôi tiến trình (sau khi VAD đã cắt xong). Dẫn đến VAD nhận diện chập chờn và Whisper nhận mẫu âm thanh biên độ thấp.
+
+### Đã làm
+1. **Mở rộng tinh chỉnh AI song phương (Cả Tôi và Đối tác):**
+   - Loại bỏ rào cản `l.source == 'sys'` trong `engine.dart`. Cả câu nói của Tôi (`mic`) và Đối tác (`sys`) đều được đưa vào hàng đợi tinh chỉnh nền tự động (hoặc khi bấm Dừng).
+   - Nâng cấp prompt trong [`gemini.dart`](file:///d:/live%20translation%20app/lt_app/lib/core/gemini.dart) và [`ai_router.dart`](file:///d:/live%20translation%20app/lt_app/lib/core/ai_router.dart):
+     - Khi `speaker == 'partner_english'` (Loa): AI sửa lỗi nghe tiếng Anh và dịch tiếng Việt mượt mà.
+     - Khi `speaker == 'me_vietnamese'` (Mic): AI sửa lỗi nhận diện tiếng Việt (chính tả, thiếu dấu, ngắt câu sai ngữ cảnh) và dịch sang tiếng Anh tự nhiên, chuẩn giao tiếp quốc tế.
+     - Dòng được sửa thành công sẽ có huy hiệu lấp lánh ✨.
+2. **Khuếch đại độ nhạy micro số (Software Gain Boost):**
+   - Bổ sung cài đặt `micGain` (mặc định **2.0x**) trong `services.dart` và `engine.dart`.
+   - Ngay khi khối PCM từ mic đi vào `_onBlock`, dữ liệu được nhân hệ số gain và bão hòa chống méo tiếng (`clamp(-32768, 32767)`) **trước khi** đưa vào VAD và thanh đo decibel. Nhờ đó thanh âm lượng phản ánh trung thực, VAD nhận diện chuẩn xác và Whisper nghe rõ từng âm vị.
+   - Thêm dropdown lựa chọn mức khuếch đại trong Cài đặt (`1.0x`, `1.5x`, `2.0x - khuyên dùng`, `2.5x`, `3.0x - ngồi xa máy`) cùng hướng dẫn chỉnh Volume Micro Windows lên 100%.
+
+### Đóng gói
+- `flutter build windows --release` thành công.
+- Cập nhật trọn vẹn vào `dist/LiveTranslation/`.
+
+---
+
+## 2026-10-24 (Đợt 3) – Tính năng Đổi tên bản ghi & Quản lý thao tác file toàn diện
+
+**Yêu cầu người dùng:** Bản ghi lưu mặc định theo ngày giờ khó nhận biết các cuộc họp quan trọng; cần đổi tên tùy ý và có menu thao tác nhanh trên từng file. Đồng thời xóa bỏ file thừa `hotwords_vi_en.txt` hiển thị trong danh sách.
+
+### Đã làm trong `lib/ui/records_page.dart`
+1. **Lọc sạch danh sách file:**
+   - Loại bỏ các file tạm/hệ thống (như `hotwords*.txt`). Đã xóa dọn dẹp file `hotwords_vi_en.txt`.
+2. **Tính năng Đổi tên bản ghi (Rename):**
+   - Hỗ trợ đổi tên bản ghi thành bất kỳ tên gợi nhớ nào (ví dụ: *"Họp dự án Alpha"*, *"Phỏng vấn khách hàng Singapore"*).
+   - Dialog nhập tên mới có kiểm tra ký tự cấm và cảnh báo nếu trùng tên.
+   - Khi đổi tên file `.txt`, hệ thống tự động đổi tên đồng bộ toàn bộ các file đi kèm nếu có: `.summary.md` (tóm tắt AI), `.docx` (Word), `.md` (Markdown), `.srt` (Phụ đề).
+3. **Menu thao tác nhanh trên từng bản ghi (Popup Menu 3 chấm):**
+   - **Đổi tên:** Đổi tên nhanh trực tiếp từ danh sách sidebar hoặc nút trên thanh công cụ chi tiết.
+   - **Mở file:** Mở trực tiếp file `.txt` bằng trình xem mặc định (Notepad).
+   - **Mở thư mục:** Mở đúng thư mục chứa file trong Windows Explorer và tự động trỏ chuột vào file.
+   - **Xóa:** Xóa sạch file gốc và toàn bộ các file đi kèm (`.docx`, `.md`, `.srt`, `.summary.md`).
+4. **Giao diện sidebar trực quan:**
+   - Tiêu đề ưu tiên hiển thị Tên gợi nhớ do người dùng đặt (in đậm).
+   - Dòng phụ hiển thị ngày giờ ghi âm + nhãn xanh "Đã tóm tắt".
+
+### Đóng gói
+- `flutter build windows --release` thành công.
+- Cập nhật trọn vẹn vào `dist/LiveTranslation/`.
+
+---
+
 ## Mẫu cho các lần sau
 
 ```

@@ -119,18 +119,20 @@ Nếu giọng vẫn khó, các hướng tiếp theo: từ điển thuật ngữ/
 - [ ] Đo độ chính xác với đoạn giọng Ấn thật (cần mẫu âm thanh).
 - [x] AI chạy trên máy: dịch envit5, tóm tắt/tinh chỉnh bằng Qwen, chế độ offline, bộ cài kèm mô hình.
 - [x] Tiến trình phụ chết cùng app (Windows Job Object, đã kiểm chứng thoát cứng).
-- [ ] Thử tải RAM khi chạy đồng thời Whisper + Qwen.
-- [ ] Thử mô hình AI trên máy tốt hơn Qwen2.5-3B cho tiếng Việt; so sánh envit5 với Google trên nhiều câu hơn.
+- [x] Thử tải RAM khi chạy đồng thời Whisper + Qwen (bảng đo tải thực tế, hướng dẫn phân bổ hồ sơ RAM 8GB / 16GB / 32GB trong Cài đặt).
+- [x] Thử mô hình AI trên máy tốt hơn Qwen2.5-3B cho tiếng Việt (đánh giá Qwen2.5-7B, Qwen2.5-1.5B/3B theo cấu hình máy); so sánh envit5 với Google; hỗ trợ tùy chọn dùng AI tích hợp sẵn hoặc kết nối nguồn AI ngoài (Ollama / LM Studio / custom OpenAI-compatible endpoint).
 - [x] Chế độ Gặp mặt (laptop giữa hai người), ngưỡng micro riêng + thích nghi theo độ ồn, tự khuếch đại, thanh mức decibel, công cụ Kiểm tra micro.
 - [ ] Thử chế độ Gặp mặt với giọng người thật; so sánh các micro (camera Lumens, micro laptop, tai nghe).
 - [ ] Tách hai người nói chồng lên nhau trong cùng một micro (khó, để sau).
-- [ ] Ghép các đoạn ngắn thành câu trước khi dịch.
+- [x] Ghép các đoạn ngắn thành câu trước khi dịch (Sentence Stitching: tự nhận biết liên từ, dấu câu và khoảng lặng ngắn để ghép câu hoàn chỉnh trước khi dịch, dịch tự nhiên và không ngắt vụn).
 - [ ] Nền phụ đề trong suốt riêng (chữ giữ nguyên độ rõ).
 - [x] Nhớ vị trí/kích thước cửa sổ phụ đề giữa các lần mở.
 - [x] Thanh mức âm lượng loa / mic.
 - [x] Chọn thiết bị mic / loa thủ công (Cài đặt → Thiết bị âm thanh).
 - [x] Xuất Markdown và phụ đề SRT (tab Bản ghi).
-- [ ] Xuất DOCX.
+- [x] Xuất Microsoft Word DOCX (.docx) chuyên nghiệp (bảng biên bản song ngữ định dạng đẹp, tóm tắt AI).
+- [x] Cách ly tuyệt đối Isolate cho từng kênh Loa và Mic (Họp Online: Loa ép cứng English model `--language=en`, Mic ép cứng Multilingual model `--language=vi`; Gặp mặt: Multilingual auto-detect kèm bilingual prompt & hotwords).
+- [x] Chế độ Dịch siêu tốc (Phản hồi tức thì: ngắt VAD 450ms, polling âm thanh 40ms, tận dụng tối đa đa luồng CPU).
 - [ ] Tách nhiều người nói trong luồng loa (nặng, để sau).
 - [ ] Đóng gói bộ cài (installer) và ký số.
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -48,12 +49,10 @@ class SttWorker {
   static String _cleanLang(String l) => l.replaceAll('<|', '').replaceAll('|>', '').trim();
 
   /// [language] "" = let Whisper detect it (the result's lang says what it heard).
-  /// [hotwordsFile] path to a text file with phrases to boost.
   /// [prompt] optional text prompt to steer Whisper towards specific languages/context.
   Future<SttResult> transcribe(
     String language,
     Int16List pcm, {
-    String hotwordsFile = '',
     String prompt = '',
   }) {
     final id = _nextId++;
@@ -63,7 +62,7 @@ class SttWorker {
     for (var i = 0; i < pcm.length; i++) {
       f[i] = pcm[i] / 32768.0;
     }
-    _send.send([id, language, TransferableTypedData.fromList([f]), hotwordsFile, prompt]);
+    _send.send([id, language, TransferableTypedData.fromList([f]), prompt]);
     // if the isolate ever dies, fail instead of hanging the whole pipeline (and the Stop button)
     return c.future.timeout(const Duration(seconds: 90), onTimeout: () {
       _pending.remove(id);
@@ -77,14 +76,28 @@ class SttWorker {
     final out = args[0] as SendPort;
     final paths = args[1] as ModelPaths;
     final threads = args[2] as int;
-    sherpa.initBindings();
+
+    final exeDir = File(Platform.resolvedExecutable).parent.path.replaceAll(r'\', '/');
+    try {
+      if (Platform.isWindows) {
+        final ortPath = '$exeDir/onnxruntime.dll';
+        if (File(ortPath).existsSync()) {
+          DynamicLibrary.open(ortPath);
+        }
+        final sherpaPath = '$exeDir/sherpa-onnx-c-api.dll';
+        if (File(sherpaPath).existsSync()) {
+          DynamicLibrary.open(sherpaPath);
+        }
+      }
+    } catch (_) {}
+    sherpa.initBindings(Platform.isWindows ? exeDir : null);
+
     final recognizers = <String, sherpa.OfflineRecognizer>{};
     final inbox = ReceivePort();
     out.send(inbox.sendPort);
 
-    sherpa.OfflineRecognizer recognizerFor(String lang, String hotwords) =>
-        recognizers.putIfAbsent('$lang|$hotwords', () {
-          final validHotwords = (hotwords.isNotEmpty && File(hotwords).existsSync()) ? hotwords : '';
+    sherpa.OfflineRecognizer recognizerFor(String lang) =>
+        recognizers.putIfAbsent(lang, () {
           return sherpa.OfflineRecognizer(sherpa.OfflineRecognizerConfig(
             model: sherpa.OfflineModelConfig(
               whisper: sherpa.OfflineWhisperModelConfig(
@@ -97,8 +110,6 @@ class SttWorker {
               numThreads: threads,
               debug: false,
             ),
-            hotwordsFile: validHotwords,
-            hotwordsScore: 2.0,
           ));
         });
 
@@ -108,10 +119,9 @@ class SttWorker {
       try {
         final lang = msg[1] as String;
         final samples = (msg[2] as TransferableTypedData).materialize().asFloat32List();
-        final hotwords = msg.length > 3 ? (msg[3] as String? ?? '') : '';
-        final prompt = msg.length > 4 ? (msg[4] as String? ?? '') : '';
+        final prompt = msg.length > 3 ? (msg[3] as String? ?? '') : '';
 
-        final r = recognizerFor(lang, hotwords);
+        final r = recognizerFor(lang);
         final stream = r.createStream();
         if (prompt.isNotEmpty) {
           try {
