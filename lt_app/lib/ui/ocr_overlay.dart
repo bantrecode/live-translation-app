@@ -1,18 +1,15 @@
+import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../core/screen_ocr.dart';
 
-/// Giao diện lớp phủ quét OCR toàn màn hình (Screen OCR Overlay).
-/// 
-/// ĐẶC BIỆT CHÚ TRỌNG TÍNH AN TOÀN HỆ THỐNG:
-/// - 100% sử dụng Flutter SDK & standard Flutter APIs sạch (Widgets gốc, không can thiệp sâu).
-/// - KHÔNG sử dụng `dart:ffi`, KHÔNG gọi trực tiếp Win32 hooks/DLLs hệ thống (`user32.dll`, `GetCursorPos`...).
-/// - KHÔNG chạy vòng lặp ngầm (polling timer) quét chuột của hệ điều hành.
-/// - Đảm bảo ứng dụng hoàn toàn trong sạch, không bị các phần mềm quản lý doanh nghiệp,
-///   EDR, hay Antivirus (Defender, CrowdStrike, SentinelOne...) cảnh báo nhầm là mã độc/keylogger.
+// ============================================================================
+// WIDGET GIAO DIỆN OCR OVERLAY (100% FLUTTER SDK TIÊU CHUẨN, AN TOÀN TUYỆT ĐỐI)
+// ============================================================================
+
 class OcrOverlayPage extends StatefulWidget {
   const OcrOverlayPage({
     super.key,
@@ -20,10 +17,7 @@ class OcrOverlayPage extends StatefulWidget {
     this.onClose,
   });
 
-  /// Bộ điều khiển OCR hệ thống
   final ScreenOcrController? controller;
-
-  /// Callback khi người dùng nhấn nút Đóng trên thanh công cụ
   final VoidCallback? onClose;
 
   @override
@@ -32,62 +26,50 @@ class OcrOverlayPage extends StatefulWidget {
 
 class _OcrOverlayPageState extends State<OcrOverlayPage> {
   // ==========================================
-  // 1. BIẾN TRẠNG THÁI TỌA ĐỘ VÀ KÍCH THƯỚC
+  // 1. TỌA ĐỘ VÀ KÍCH THƯỚC KHUNG QUÉT
   // ==========================================
-  /// Tọa độ góc trên bên trái của khung OCR
-  double _left = 120.0;
-  double _top = 100.0;
-
-  /// Kích thước chiều rộng và chiều cao của khung OCR
+  double _left = 100.0;
+  double _top = 80.0;
   double _width = 460.0;
   double _height = 260.0;
 
-  /// Giới hạn kích thước tối thiểu để khung không bị thu nhỏ về 0
   static const double _minWidth = 140.0;
   static const double _minHeight = 90.0;
 
-  /// Kích thước thanh công cụ thông minh (Smart Toolbar)
   static const double _toolbarWidth = 56.0;
   static const double _toolbarHeight = 224.0;
-
-  /// Khoảng đệm an toàn giữa khung OCR và thanh công cụ
   static const double _spacing = 10.0;
-
-  /// Kích thước nút Resize góc dưới bên phải
   static const double _handleSize = 28.0;
-
-  /// Chiều cao thanh tiêu đề kéo thả của khung OCR
   static const double _headerHeight = 28.0;
 
   // ==========================================
-  // 2. BIẾN TRẠNG THÁI TÍNH NĂNG
+  // 2. TRẠNG THÁI HOẠT ĐỘNG
   // ==========================================
-  /// Trạng thái đang quét OCR hay tạm dừng
   bool _isScanning = false;
-
-  /// Chế độ chuột xuyên thấu (Click-through) đang được kích hoạt hay không
-  bool _isClickThroughActive = false;
-
-  /// Đã khởi tạo vị trí ban đầu theo màn hình hay chưa
+  bool _clickThroughEnabled = true;
+  bool _isCurrentlyIgnoringMouse = false;
+  Timer? _watchdogTimer;
   bool _initialized = false;
-
-  /// FocusNode để bắt phím tắt thoát xuyên thấu (Esc / F2) một cách chuẩn chỉ
-  final FocusNode _focusNode = FocusNode();
 
   @override
   void initState() {
     super.initState();
     widget.controller?.addListener(_onControllerChanged);
     _isScanning = widget.controller?.isScanning ?? false;
+
+    // Đảm bảo ban đầu cửa sổ nhận chuột 100%
+    if (Platform.isWindows) {
+      windowManager.setIgnoreMouseEvents(false);
+    }
   }
 
   @override
   void dispose() {
-    // Luôn đảm bảo hoàn trả quyền nhận chuột bình thường cho cửa sổ khi đóng
+    _watchdogTimer?.cancel();
+    // Luôn trả lại quyền nhận chuột khi đóng
     if (Platform.isWindows) {
       windowManager.setIgnoreMouseEvents(false);
     }
-    _focusNode.dispose();
     widget.controller?.removeListener(_onControllerChanged);
     super.dispose();
   }
@@ -103,76 +85,84 @@ class _OcrOverlayPageState extends State<OcrOverlayPage> {
   }
 
   // ==========================================================================
-  // 3. XỬ LÝ CHUỘT XUYÊN THẤU AN TOÀN (SAFE CLICK-THROUGH / PASS-THROUGH)
+  // 3. LOGIC CHUỘT XUYÊN THẤU TỰ ĐỘNG & TUYỆT ĐỐI KHÔNG BỊ LIỆT NÚT
   // ==========================================================================
 
-  /// Bật / Tắt chế độ chuột xuyên thấu qua cửa sổ.
-  /// Sử dụng API tiêu chuẩn của `window_manager`, không can thiệp bộ nhớ hay hooking.
-  Future<void> _setClickThrough(bool enable) async {
+  /// Bật / Tắt trạng thái bỏ qua chuột trên Windows
+  Future<void> _setIgnoreMouseEvents(bool ignore) async {
     if (!Platform.isWindows) return;
-    if (_isClickThroughActive == enable) return;
+    if (_isCurrentlyIgnoringMouse == ignore) return;
 
-    setState(() {
-      _isClickThroughActive = enable;
-    });
-
+    _isCurrentlyIgnoringMouse = ignore;
     try {
-      // Khi bật xuyên thấu: Sự kiện click/cuộn chuột lọt xuống ứng dụng chat phía sau
-      // Cửa sổ vẫn giữ tiêu điểm bàn phím để nhận phím Escape / F2 mở khóa lại
-      await windowManager.setIgnoreMouseEvents(enable);
+      await windowManager.setIgnoreMouseEvents(ignore);
     } catch (e) {
-      debugPrint('⚠️ Lỗi gọi windowManager.setIgnoreMouseEvents: $e');
+      debugPrint('⚠️ Lỗi setIgnoreMouseEvents: $e');
+    }
+
+    if (ignore) {
+      _startWatchdog();
+    } else {
+      _watchdogTimer?.cancel();
+      _watchdogTimer = null;
     }
   }
 
-  /// Tắt chế độ xuyên thấu và quay lại trạng thái tương tác đầy đủ
-  void _disableClickThrough() {
-    if (_isClickThroughActive) {
-      _setClickThrough(false);
-    }
+  /// Không cần polling hệ điều hành bằng Win32 API
+  void _startWatchdog() {
+    _watchdogTimer?.cancel();
+    _watchdogTimer = null;
   }
 
   // ==========================================
-  // 4. CÁC HÀM XỬ LÝ SỰ KIỆN VÀ CALLBACKS
+  // 4. CÁC HÀM XỬ LÝ SỰ KIỆN NÚT BẤM
   // ==========================================
 
-  /// Kích hoạt / Tạm dừng quét OCR
+  /// Bấm nút Quét / Tạm dừng quét
   void _onOcrTrigger() {
-    setState(() {
-      _isScanning = !_isScanning;
-    });
+    _setIgnoreMouseEvents(false);
 
     if (widget.controller != null) {
       widget.controller!.toggleScanning();
+      setState(() {
+        _isScanning = widget.controller!.isScanning;
+      });
     } else {
-      debugPrint('👉 [OCR Trigger]: Trạng thái quét = $_isScanning');
+      setState(() {
+        _isScanning = !_isScanning;
+      });
+      debugPrint('👉 [OCR Trigger]: Trạng thái = $_isScanning');
     }
 
     _syncCoordinatesToController();
   }
 
-  /// Nút chuyển đổi nhanh chế độ Xuyên thấu
+  /// Bật / Tắt tính năng chuột xuyên thấu
   void _onToggleClickThrough() {
-    _setClickThrough(!_isClickThroughActive);
+    setState(() {
+      _clickThroughEnabled = !_clickThroughEnabled;
+    });
+
+    if (!_clickThroughEnabled) {
+      _setIgnoreMouseEvents(false);
+    }
   }
 
-  /// Mở hộp thoại cài đặt nhanh
+  /// Mở cài đặt nhanh
   void _onOpenSettings() {
-    _disableClickThrough();
+    _setIgnoreMouseEvents(false);
     _showQuickSettingsDialog();
   }
 
   /// Đóng giao diện overlay
   void _onClose() {
-    _disableClickThrough();
-    if (_isScanning) {
-      widget.controller?.stopScanning();
-      _isScanning = false;
-    }
+    _setIgnoreMouseEvents(false);
+    _watchdogTimer?.cancel();
+    widget.controller?.stopScanning();
     widget.onClose?.call();
   }
 
-  /// Đồng bộ tọa độ vật lý sang bộ điều khiển OCR hệ thống
+  /// Đồng bộ tọa độ sang controller OCR
   void _syncCoordinatesToController() {
     if (widget.controller == null) return;
     final dpi = MediaQuery.of(context).devicePixelRatio;
@@ -186,13 +176,8 @@ class _OcrOverlayPageState extends State<OcrOverlayPage> {
   }
 
   // ==========================================
-  // 5. THUẬT TOÁN ĐỊNH VỊ THANH CÔNG CỤ THÔNG MINH
+  // 5. THUẬT TOÁN ĐỊNH VỊ THANH CÔNG CỤ TRÁNH MÉP
   // ==========================================
-
-  /// Tính toán tọa độ hiển thị thanh công cụ tránh mép màn hình:
-  /// - Mặc định: Nằm bên PHẢI khung chữ nhật OCR.
-  /// - Tự động đảo hướng: Nếu mép phải không đủ chỗ -> Nhảy sang bên TRÁI.
-  /// - Trường hợp đặc biệt (Sát cả 2 mép): Đẩy thanh công cụ vào hẳn BÊN TRONG khung.
   Offset _calculateSmartToolbarPosition(Size screenSize) {
     final double rectRight = _left + _width;
     final double rectLeft = _left;
@@ -202,15 +187,15 @@ class _OcrOverlayPageState extends State<OcrOverlayPage> {
 
     double toolbarX;
 
-    // 1. Kiểm tra bên phải: Có đủ chỗ cho chiều rộng thanh công cụ + khoảng đệm không?
+    // 1. Ưu tiên bên PHẢI nếu đủ chỗ
     if (spaceRight >= _toolbarWidth + _spacing) {
       toolbarX = rectRight + _spacing;
     }
-    // 2. Mép phải bị cấn nhưng mép trái đủ chỗ -> Tự động nhảy sang bên TRÁI
+    // 2. Mép phải bị cấn nhưng bên trái đủ chỗ -> Nhảy sang bên TRÁI
     else if (spaceLeft >= _toolbarWidth + _spacing) {
       toolbarX = rectLeft - _toolbarWidth - _spacing;
     }
-    // 3. Khung OCR chiếm gần hết màn hình (cả 2 bên đều chật) -> Đẩy vào BÊN TRONG khung
+    // 3. Cả 2 bên đều chật -> Đặt vào BÊN TRONG khung
     else {
       toolbarX = (rectRight - _toolbarWidth - _spacing).clamp(
         _spacing,
@@ -218,14 +203,12 @@ class _OcrOverlayPageState extends State<OcrOverlayPage> {
       );
     }
 
-    // Căn lề theo đỉnh (Top) của khung OCR, đồng thời giới hạn không để tràn mép trên/dưới
     final double maxTop = (screenSize.height - _toolbarHeight - _spacing).clamp(0.0, screenSize.height);
     final double toolbarY = _top.clamp(_spacing, maxTop);
 
     return Offset(toolbarX, toolbarY);
   }
 
-  /// Ràng buộc khung OCR nằm hoàn toàn trong phạm vi vật lý của màn hình
   void _clampBoundaries(Size screenSize) {
     if (screenSize.width <= 0 || screenSize.height <= 0) return;
 
@@ -240,13 +223,12 @@ class _OcrOverlayPageState extends State<OcrOverlayPage> {
   }
 
   // ==========================================
-  // 6. HÀM BUILD GIAO DIỆN (WIDGET TREE)
+  // 6. GIAO DIỆN CHÍNH (BUILD)
   // ==========================================
   @override
   Widget build(BuildContext context) {
     final screenSize = MediaQuery.of(context).size;
 
-    // Khởi tạo vị trí chính giữa màn hình ở lần đầu tiên render
     if (!_initialized && screenSize.width > 0 && screenSize.height > 0) {
       _width = (_width).clamp(_minWidth, screenSize.width * 0.7);
       _height = (_height).clamp(_minHeight, screenSize.height * 0.5);
@@ -260,130 +242,122 @@ class _OcrOverlayPageState extends State<OcrOverlayPage> {
 
     final toolbarPos = _calculateSmartToolbarPosition(screenSize);
 
-    // Màu viền: Xanh lục Neon khi đang quét, Vàng Hổ phách khi đang khóa xuyên thấu, Xanh Cyan khi chờ
-    final Color activeColor = _isScanning
-        ? const Color(0xFF10B981)
-        : (_isClickThroughActive ? Colors.amberAccent : const Color(0xFF00E5FF));
+    // Màu viền: Xanh lục Neon khi đang quét, Xanh Cyan phát sáng khi chờ
+    final Color activeColor = _isScanning ? const Color(0xFF10B981) : const Color(0xFF00E5FF);
 
-    return Focus(
-      focusNode: _focusNode,
-      autofocus: true,
-      // Bắt phím tắt Escape hoặc F2 để mở khóa chuột an toàn mà không cần hook native
-      onKeyEvent: (node, event) {
-        if (event is KeyDownEvent) {
-          if (event.logicalKey == LogicalKeyboardKey.escape ||
-              event.logicalKey == LogicalKeyboardKey.f2) {
-            _disableClickThrough();
-            return KeyEventResult.handled;
-          }
-        }
-        return KeyEventResult.ignored;
-      },
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            // -----------------------------------------------------------
-            // THÀNH PHẦN 1: VÙNG CHỌN OCR (KHUNG CHỮ NHẬT + KÉO DI CHUYỂN)
-            // -----------------------------------------------------------
-            Positioned(
-              left: _left,
-              top: _top,
-              width: _width,
-              height: _height,
-              child: Container(
-                decoration: BoxDecoration(
-                  border: Border.all(color: activeColor, width: 2.5),
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: [
-                    BoxShadow(
-                      color: activeColor.withValues(alpha: 0.25),
-                      blurRadius: 8,
-                      spreadRadius: 1,
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // A. THANH TIÊU ĐỀ & KÉO DI CHUYỂN KHUNG
-                    GestureDetector(
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // -----------------------------------------------------------
+          // THÀNH PHẦN 1: VÙNG CHỌN OCR (KHUNG CHỮ NHẬT + LÒNG KHUNG)
+          // -----------------------------------------------------------
+          Positioned(
+            left: _left,
+            top: _top,
+            width: _width,
+            height: _height,
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border.all(color: activeColor, width: 2.5),
+                borderRadius: BorderRadius.circular(8),
+                boxShadow: [
+                  BoxShadow(
+                    color: activeColor.withValues(alpha: 0.25),
+                    blurRadius: 8,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // A. THANH TIÊU ĐỀ & KÉO DI CHUYỂN KHUNG (LUÔN BẮT CHUỘT)
+                  MouseRegion(
+                    cursor: SystemMouseCursors.move,
+                    onEnter: (_) => _setIgnoreMouseEvents(false),
+                    child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onPanUpdate: _isClickThroughActive
-                          ? null // Khi đang khóa xuyên thấu thì cố định khung
-                          : (details) {
-                              setState(() {
-                                final double maxLeft = (screenSize.width - _width).clamp(0.0, screenSize.width);
-                                final double maxTop = (screenSize.height - _height).clamp(0.0, screenSize.height);
-                                _left = (_left + details.delta.dx).clamp(0.0, maxLeft);
-                                _top = (_top + details.delta.dy).clamp(0.0, maxTop);
-                              });
-                              _syncCoordinatesToController();
-                            },
-                      child: MouseRegion(
-                        cursor: _isClickThroughActive ? SystemMouseCursors.basic : SystemMouseCursors.move,
-                        child: Container(
-                          height: _headerHeight,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF0F172A).withValues(alpha: 0.9),
-                            borderRadius: const BorderRadius.only(
-                              topLeft: Radius.circular(5),
-                              topRight: Radius.circular(5),
+                      onPanUpdate: (details) {
+                        setState(() {
+                          final double maxLeft = (screenSize.width - _width).clamp(0.0, screenSize.width);
+                          final double maxTop = (screenSize.height - _height).clamp(0.0, screenSize.height);
+                          _left = (_left + details.delta.dx).clamp(0.0, maxLeft);
+                          _top = (_top + details.delta.dy).clamp(0.0, maxTop);
+                        });
+                        _syncCoordinatesToController();
+                      },
+                      child: Container(
+                        height: _headerHeight,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0F172A).withValues(alpha: 0.92),
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(5),
+                            topRight: Radius.circular(5),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              _isScanning ? Icons.sensors : Icons.crop_free,
+                              size: 14,
+                              color: activeColor,
                             ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
                                 _isScanning
-                                    ? Icons.sensors
-                                    : (_isClickThroughActive ? Icons.lock_outline : Icons.crop_free),
-                                size: 14,
-                                color: activeColor,
+                                    ? 'ĐANG QUÉT VÙNG NÀY... (Kéo thanh để di chuyển)'
+                                    : '🎯 VÙNG QUÉT OCR (Kéo thanh để di chuyển)',
+                                style: TextStyle(
+                                  color: activeColor,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 0.3,
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  _isClickThroughActive
-                                      ? '🔒 ĐANG XUYÊN THẤU (Nhấn phím Esc hoặc F2 để mở khóa)'
-                                      : '🎯 VÙNG QUÉT OCR (Kéo để di chuyển)',
-                                  style: TextStyle(
-                                    color: activeColor,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 0.3,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: Colors.white10,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                '${_width.round()} × ${_height.round()} px',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 10,
+                                  fontFamily: 'monospace',
                                 ),
                               ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                decoration: BoxDecoration(
-                                  color: Colors.white10,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  '${_width.round()} × ${_height.round()} px',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 10,
-                                    fontFamily: 'monospace',
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
+                  ),
 
-                    // B. LÒNG KHUNG OCR: TRONG SUỐT HOÀN TOÀN
-                    Expanded(
+                  // B. LÒNG KHUNG OCR: CHUỘT XUYÊN THẤU HOẶC KÉO DI CHUYỂN
+                  Expanded(
+                    child: MouseRegion(
+                      // Khi chuột vào lòng khung: Bật xuyên thấu để cuộn chat phía sau
+                      onEnter: (_) {
+                        if (_clickThroughEnabled) {
+                          _setIgnoreMouseEvents(true);
+                        }
+                      },
+                      // Khi chuột ra khỏi lòng khung: Tắt xuyên thấu
+                      onExit: (_) {
+                        _setIgnoreMouseEvents(false);
+                      },
                       child: GestureDetector(
                         behavior: HitTestBehavior.translucent,
-                        // Khi không bật xuyên thấu, người dùng có thể nhấn giữ bất kỳ đâu trong lòng khung để kéo
-                        onPanUpdate: _isClickThroughActive
+                        // Khi tắt tính năng xuyên thấu, người dùng có thể kéo thả trực tiếp trong lòng khung
+                        onPanUpdate: _clickThroughEnabled
                             ? null
                             : (details) {
                                 setState(() {
@@ -394,103 +368,95 @@ class _OcrOverlayPageState extends State<OcrOverlayPage> {
                                 });
                                 _syncCoordinatesToController();
                               },
-                        child: MouseRegion(
-                          cursor: _isClickThroughActive ? SystemMouseCursors.basic : SystemMouseCursors.move,
-                          child: Container(
-                            color: _isClickThroughActive
-                                ? Colors.transparent
-                                : activeColor.withValues(alpha: 0.03),
-                            child: Center(
-                              child: _isClickThroughActive
-                                  ? Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFF0F172A).withValues(alpha: 0.75),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.5)),
-                                      ),
-                                      child: const Text(
-                                        '⚡ Chuột đang xuyên thấu (Cuộn / Click thoải mái)\nBấm Esc hoặc F2 trên bàn phím để chỉnh lại khung',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          color: Colors.amberAccent,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          height: 1.4,
-                                        ),
-                                      ),
-                                    )
-                                  : null,
-                            ),
+                        child: Container(
+                          color: _clickThroughEnabled
+                              ? Colors.transparent
+                              : activeColor.withValues(alpha: 0.04),
+                          child: Center(
+                            child: _clickThroughEnabled
+                                ? Text(
+                                    'LÒNG KHUNG XUYÊN THẤU (Cuộn / Click thoải mái)',
+                                    style: TextStyle(
+                                      color: activeColor.withValues(alpha: 0.35),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  )
+                                : null,
                           ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            // -----------------------------------------------------------
-            // THÀNH PHẦN 2: NÚT THAY ĐỔI KÍCH THƯỚC (RESIZE HANDLE)
-            // -----------------------------------------------------------
-            if (!_isClickThroughActive)
-              Positioned(
-                left: _left + _width - (_handleSize / 2),
-                top: _top + _height - (_handleSize / 2),
-                width: _handleSize,
-                height: _handleSize,
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.resizeDownRight,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onPanUpdate: (details) {
-                      setState(() {
-                        final double maxAvailableWidth = screenSize.width - _left;
-                        final double maxAvailableHeight = screenSize.height - _top;
-
-                        _width = (_width + details.delta.dx).clamp(_minWidth, maxAvailableWidth);
-                        _height = (_height + details.delta.dy).clamp(_minHeight, maxAvailableHeight);
-                      });
-                      _syncCoordinatesToController();
-                    },
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0F172A),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: activeColor, width: 2),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Colors.black54,
-                            blurRadius: 4,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Center(
-                        child: Icon(
-                          Icons.south_east_rounded,
-                          size: 14,
-                          color: activeColor,
                         ),
                       ),
                     ),
                   ),
+                ],
+              ),
+            ),
+          ),
+
+          // -----------------------------------------------------------
+          // THÀNH PHẦN 2: NÚT THAY ĐỔI KÍCH THƯỚC (RESIZE HANDLE)
+          // -----------------------------------------------------------
+          Positioned(
+            left: _left + _width - (_handleSize / 2),
+            top: _top + _height - (_handleSize / 2),
+            width: _handleSize,
+            height: _handleSize,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.resizeDownRight,
+              onEnter: (_) => _setIgnoreMouseEvents(false),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanUpdate: (details) {
+                  setState(() {
+                    final double maxAvailableWidth = screenSize.width - _left;
+                    final double maxAvailableHeight = screenSize.height - _top;
+                    _width = (_width + details.delta.dx).clamp(_minWidth, maxAvailableWidth);
+                    _height = (_height + details.delta.dy).clamp(_minHeight, maxAvailableHeight);
+                  });
+                  _syncCoordinatesToController();
+                },
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F172A),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: activeColor, width: 2),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black54,
+                        blurRadius: 4,
+                        offset: Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Center(
+                    child: Icon(
+                      Icons.south_east_rounded,
+                      size: 14,
+                      color: activeColor,
+                    ),
+                  ),
                 ),
               ),
+            ),
+          ),
 
-            // -----------------------------------------------------------
-            // THÀNH PHẦN 3: THANH CÔNG CỤ THÔNG MINH (SMART TOOLBAR)
-            // -----------------------------------------------------------
-            Positioned(
-              left: toolbarPos.dx,
-              top: toolbarPos.dy,
-              width: _toolbarWidth,
-              height: _toolbarHeight,
+          // -----------------------------------------------------------
+          // THÀNH PHẦN 3: THANH CÔNG CỤ THÔNG MINH (SMART TOOLBAR)
+          // LUÔN LUÔN BẮT CHUỘT - KHÔNG BAO GIỜ BỊ LIỆT NÚT BẤM
+          // -----------------------------------------------------------
+          Positioned(
+            left: toolbarPos.dx,
+            top: toolbarPos.dy,
+            width: _toolbarWidth,
+            height: _toolbarHeight,
+            child: MouseRegion(
+              // Ngay khi chuột di chuyển chạm vào thanh công cụ -> HỦY NGAY XUYÊN THẤU
+              onEnter: (_) => _setIgnoreMouseEvents(false),
+              onHover: (_) => _setIgnoreMouseEvents(false),
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0F172A).withValues(alpha: 0.94),
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.95),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colors.white24, width: 1.2),
                   boxShadow: const [
@@ -504,7 +470,7 @@ class _OcrOverlayPageState extends State<OcrOverlayPage> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    // 1. NÚT QUÉT OCR (PLAY / PAUSE)
+                    // 1. NÚT QUÉT / TẠM DỪNG QUÉT (LUÔN BẤM ĐƯỢC)
                     _buildToolbarButton(
                       tooltip: _isScanning ? 'Tạm dừng quét OCR' : 'Bắt đầu quét OCR',
                       icon: _isScanning ? Icons.pause_rounded : Icons.play_arrow_rounded,
@@ -513,13 +479,13 @@ class _OcrOverlayPageState extends State<OcrOverlayPage> {
                       onTap: _onOcrTrigger,
                     ),
 
-                    // 2. NÚT KHÓA & BẬT/TẮT CHUỘT XUYÊN THẤU
+                    // 2. NÚT BẬT / TẮT CHUỘT XUYÊN THẤU
                     _buildToolbarButton(
-                      tooltip: _isClickThroughActive
-                          ? 'Mở khóa khung (Tắt xuyên thấu)'
-                          : 'Khóa khung & Bật chuột xuyên thấu (Phím tắt: Esc / F2)',
-                      icon: _isClickThroughActive ? Icons.lock_open_rounded : Icons.layers_clear_rounded,
-                      color: _isClickThroughActive ? Colors.amberAccent : Colors.cyanAccent,
+                      tooltip: _clickThroughEnabled
+                          ? 'Chuột xuyên thấu: ĐANG BẬT (Bấm để TẮT)'
+                          : 'Chuột xuyên thấu: ĐANG TẮT (Bấm để BẬT)',
+                      icon: _clickThroughEnabled ? Icons.layers_clear : Icons.layers,
+                      color: _clickThroughEnabled ? Colors.amberAccent : Colors.white38,
                       onTap: _onToggleClickThrough,
                     ),
 
@@ -532,13 +498,13 @@ class _OcrOverlayPageState extends State<OcrOverlayPage> {
                     _buildToolbarButton(
                       tooltip: 'Cài đặt quét & dịch',
                       icon: Icons.tune_rounded,
-                      color: Colors.white70,
+                      color: Colors.cyanAccent,
                       onTap: _onOpenSettings,
                     ),
 
                     // 4. NÚT ĐÓNG
                     _buildToolbarButton(
-                      tooltip: 'Đóng vùng quét',
+                      tooltip: 'Đóng vùng quét (Thoát)',
                       icon: Icons.close_rounded,
                       color: Colors.white70,
                       onTap: _onClose,
@@ -547,8 +513,8 @@ class _OcrOverlayPageState extends State<OcrOverlayPage> {
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -646,14 +612,19 @@ class _OcrOverlayPageState extends State<OcrOverlayPage> {
                 ),
               const SizedBox(height: 16),
               const Text(
-                'Chế độ chuột xuyên thấu (Click-through):',
+                'Chuột xuyên thấu (Click-through):',
                 style: TextStyle(color: Colors.white70, fontSize: 13),
               ),
               const SizedBox(height: 4),
-              const Text(
-                '• Bấm nút Khóa/Xuyên thấu trên thanh công cụ để cuộn lướt chat bên dưới.\n'
-                '• Bấm phím ESC hoặc F2 trên bàn phím để mở khóa và chỉnh lại vị trí khung bất kỳ lúc nào.',
-                style: TextStyle(color: Colors.white60, fontSize: 12, height: 1.4),
+              Text(
+                _clickThroughEnabled
+                    ? '• Đang BẬT: Di chuột vào lòng khung để cuộn/click lướt chat bên dưới.\n• Di chuột vào thanh công cụ để bấm tạm dừng hoặc đóng bất kỳ lúc nào.'
+                    : '• Đang TẮT: Bạn có thể nhấn giữ và kéo thả trực tiếp trong lòng khung.',
+                style: TextStyle(
+                  color: _clickThroughEnabled ? Colors.amberAccent : Colors.white60,
+                  fontSize: 12,
+                  height: 1.4,
+                ),
               ),
             ],
           ),

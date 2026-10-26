@@ -161,14 +161,42 @@ if ((Test-Path $CscExe) -and (Test-Path $InstallerCs) -and (Test-Path $PortableZ
     }
 }
 
+# --- Buoc 5: Tu dong ky so xac thuc danh tinh (Authenticode Digital Signature) ---
+$CodeCert = $null
 if ($SignCertPath -and (Test-Path $SignCertPath)) {
-    Write-Host "`nThuc hien ky so tep thuc thi bang Signtool..." -ForegroundColor Yellow
+    Write-Host "`nThuc hien ky so tep thuc thi bang Signtool ($SignCertPath)..." -ForegroundColor Yellow
     $SignTool = "signtool.exe"
     $TargetExe = Join-Path $DistPackage "live_translation.exe"
     $SignArgs = @("sign", "/f", $SignCertPath)
     if ($SignCertPassword) { $SignArgs += @("/p", $SignCertPassword) }
     $SignArgs += @("/tr", "http://timestamp.digicert.com", "/td", "sha256", "/fd", "sha256", $TargetExe)
     & $SignTool $SignArgs
+} else {
+    # Tu dong quet tim chung chi Live Translation trong kho Windows Certificate Store
+    $CodeCert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue | Where-Object { $_.Subject -like "*Live Translation*" } | Select-Object -First 1
+    if (-not $CodeCert) {
+        $CodeCert = Get-ChildItem Cert:\LocalMachine\My -CodeSigningCert -ErrorAction SilentlyContinue | Where-Object { $_.Subject -like "*Live Translation*" } | Select-Object -First 1
+    }
+
+    if ($CodeCert) {
+        Write-Host "`n[5/5] Phat hien chung chi ky so Windows: $($CodeCert.Subject)" -ForegroundColor Cyan
+        Write-Host "Dang nhung chu ky so Authenticode vao cac tep .exe..." -ForegroundColor Yellow
+        try {
+            $TargetExe = Join-Path $DistPackage "live_translation.exe"
+            Set-AuthenticodeSignature -FilePath $TargetExe -Certificate $CodeCert -HashAlgorithm SHA256 | Out-Null
+            Write-Host "  + Da ky so: $TargetExe" -ForegroundColor Green
+            if (Test-Path $SetupExe) {
+                Set-AuthenticodeSignature -FilePath $SetupExe -Certificate $CodeCert -HashAlgorithm SHA256 | Out-Null
+                Write-Host "  + Da ky so: $SetupExe" -ForegroundColor Green
+            }
+            # Xuat them tep chung chi .cer de nguoi dung co the chia se / tin cay
+            $CerOut = Join-Path $DistDir "LiveTranslation_Certificate.cer"
+            Export-Certificate -Cert $CodeCert -FilePath $CerOut -Force | Out-Null
+            Write-Host "  + Da xuat file chung chi public: $CerOut" -ForegroundColor Green
+        } catch {
+            Write-Host "  ! Canh bao ky so: $_" -ForegroundColor DarkYellow
+        }
+    }
 }
 
 Write-Host "`n==========================================================" -ForegroundColor Green

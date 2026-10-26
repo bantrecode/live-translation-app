@@ -90,3 +90,23 @@ Tài liệu ghi lại toàn bộ lộ trình kiến trúc, các quyết định 
    - [LiveTranslation_v1.0.0_arm64-v8a.apk](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0_arm64-v8a.apk) (**60.7 MB** – Khuyên dùng cho hầu hết điện thoại hiện nay).
    - [LiveTranslation_v1.0.0.apk](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0.apk) (**170.5 MB** – Bản Universal đa kiến trúc).
    - [LiveTranslation_v1.0.0_armeabi-v7a.apk](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0_armeabi-v7a.apk) (**45.9 MB** – Bản máy cũ 32-bit).
+
+
+---
+
+## Mốc 6 (2026-10-27): Khắc phục lỗi phông chữ tiếng Việt (Mojibake C++), hoàn thiện khung OCR độc lập & chống lặp chữ
+
+1. **Khắc phục triệt để lỗi vỡ phông tiếng Việt (Mojibake) trên khung quét OCR Native Windows:**
+   - **Nguyên nhân:** File `win_ocr.cpp` trước đây được MSVC biên dịch bằng bảng mã ANSI mặc định (CP1252), khiến các chuỗi wide string Unicode tiếng Việt và emoji trong `DrawTextW` bị giải mã sai thành các ký tự rác (`ðŸŽ¯ VÃ˜"NG QUÃ‰T OCR...`).
+   - **Khắc phục:** Bổ sung cờ biên dịch `/utf-8` trong `windows/runner/CMakeLists.txt` và `windows/CMakeLists.txt`. Toàn bộ chuỗi giao diện C++ được xử lý chuẩn xác 100% bằng UTF-8 / UTF-16, hiển thị tiếng Việt có dấu sắc nét, mượt mà trên Windows.
+   - **Nút điều khiển trực tiếp trên thanh tiêu đề:** Thêm nút bấm `[ ▶ BẮT ĐẦU ]` / `[ ⏸ DỪNG LẠI ]` và nút `[ ✕ ]` ngay trên thanh tiêu đề khung native. Viền đổi màu thông minh: Màu vàng hổ phách khi tạm dừng, màu xanh neon rực rỡ khi đang quét.
+
+2. **Cơ chế chống tự quét đè lên ứng dụng & loại bỏ vòng lặp phản hồi (Feedback Loop):**
+   - **Nguyên nhân lỗi chữ méo mó:** Do Windows chỉ cài sẵn OCR tiếng Anh (`en-US`), khi khung quét vô tình đè lên chính tấm Card hướng dẫn tiếng Việt của Live Translation và tự động quét ngầm, engine tiếng Anh ép các từ tiếng Việt thành ký tự Latin méo mó (`Bắt dâu dich Deo tai nghe dé micro không thu Éi tiéng loa...`). Đoạn chữ này đẩy vào danh sách phụ đề lại tiếp tục bị quét lại ở chu kỳ tiếp theo, gây tràn màn hình.
+   - **Khắc phục:** 
+     - Khung OCR mở lên luôn ở trạng thái **TẠM DỪNG (PAUSED)** để người dùng kéo thả căn chỉnh vừa vặn vào khung chat Zoom / Teams / YouTube trước khi bấm bắt đầu.
+     - Tích hợp kiểm tra va chạm cửa sổ (`IntersectRect` & bộ lọc từ khóa UI nội bộ): Nếu khung quét đang đè lên cửa sổ chính Live Translation, hệ thống tự động từ chối quét và hiển thị hướng dẫn người dùng kéo khung sang ứng dụng ngoài, ngăn chặn 100% việc tự quét chính mình.
+
+3. **Phân biệt rõ ràng luồng tin OCR trên giao diện chính:**
+   - Sửa lỗi gán nhãn cứng `Bài giảng 00:00`: Tách riêng nguồn tin OCR thành badge **`[ Văn bản màn hình (OCR) ]`** với màu Teal và icon `Icons.crop_free`, hoàn toàn tách biệt với âm thanh bài giảng loa máy tính và microphone người nói.
+   - Dòng chính hiển thị bản dịch tiếng Việt to rõ, dòng phụ hiển thị nguyên văn tiếng Anh, hỗ trợ người dùng theo dõi song song cả âm thanh cuộc gọi lẫn văn bản chat trên màn hình.

@@ -273,6 +273,106 @@ class NativeOcrService {
     }
   }
 
+  /// Chụp ảnh và OCR theo tọa độ tuyệt đối trên bất kỳ màn hình nào (Màn hình 1 hoặc Màn hình 2)
+  Future<Map<String, dynamic>?> captureAndOcrAbsolute({
+    required int x,
+    required int y,
+    required int width,
+    required int height,
+    String? language,
+  }) async {
+    if (!Platform.isWindows) return null;
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('captureAndOcr', {
+        'x': x,
+        'y': y,
+        'width': width,
+        'height': height,
+        'language': language ?? '',
+      });
+      if (res == null) return null;
+      return Map<String, dynamic>.from(res);
+    } catch (e) {
+      debugPrint('Native captureAndOcrAbsolute error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  /// Hiển thị khung ngắm độc lập native (kéo thả tự do giữa các màn hình)
+  Future<bool> showTargetFrame() async {
+    if (!Platform.isWindows) return false;
+    try {
+      final res = await _channel.invokeMethod<bool>('showTargetFrame');
+      return res ?? false;
+    } catch (e) {
+      debugPrint('showTargetFrame error: $e');
+      return false;
+    }
+  }
+
+  /// Ẩn khung ngắm độc lập
+  Future<bool> hideTargetFrame() async {
+    if (!Platform.isWindows) return false;
+    try {
+      final res = await _channel.invokeMethod<bool>('hideTargetFrame');
+      return res ?? false;
+    } catch (e) {
+      debugPrint('hideTargetFrame error: $e');
+      return false;
+    }
+  }
+
+  /// Kiểm tra khung ngắm độc lập có đang hiển thị không
+  Future<bool> isTargetFrameVisible() async {
+    if (!Platform.isWindows) return false;
+    try {
+      final res = await _channel.invokeMethod<bool>('isTargetFrameVisible');
+      return res ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /// Lấy tọa độ thực tế của khung ngắm trên màn hình hiện tại (Màn hình 1 hoặc Màn hình 2)
+  Future<Map<String, int>?> getTargetFrameRect() async {
+    if (!Platform.isWindows) return null;
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getTargetFrameRect');
+      if (res == null || res.isEmpty) return null;
+      return {
+        'x': (res['x'] as num).toInt(),
+        'y': (res['y'] as num).toInt(),
+        'width': (res['width'] as num).toInt(),
+        'height': (res['height'] as num).toInt(),
+      };
+    } catch (e) {
+      debugPrint('getTargetFrameRect error: $e');
+      return null;
+    }
+  }
+
+  /// Trạng thái quét của khung độc lập native
+  Future<bool> isTargetFrameScanning() async {
+    if (!Platform.isWindows) return false;
+    try {
+      final res = await _channel.invokeMethod<bool>('isTargetFrameScanning');
+      return res ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Bật/Tắt quét trên khung độc lập native
+  Future<bool> setTargetFrameScanning(bool scanning) async {
+    if (!Platform.isWindows) return false;
+    try {
+      final res = await _channel.invokeMethod<bool>('setTargetFrameScanning', scanning);
+      return res ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Lists OCR language recognizers installed in Windows (e.g. en-US, vi-VN).
   Future<List<Map<String, String>>> getAvailableLanguages() async {
     if (!Platform.isWindows) return [];
@@ -297,12 +397,14 @@ class NativeOcrService {
 class ScreenOcrController extends ChangeNotifier {
   ScreenOcrController({
     required this.translator,
+    this.onOcrSentence,
     NativeOcrService? nativeService,
   })  : _native = nativeService ?? NativeOcrService(),
         _deduplicator = OcrDeduplicator(),
         _logWriter = OcrLogWriter();
 
   final TextTranslator translator;
+  final void Function(String original, String translated)? onOcrSentence;
   final NativeOcrService _native;
   final OcrDeduplicator _deduplicator;
   final OcrLogWriter _logWriter;
@@ -311,6 +413,39 @@ class ScreenOcrController extends ChangeNotifier {
   bool _isScanning = false;
   bool _isProcessing = false;
   Duration _interval = const Duration(milliseconds: 1500);
+
+  bool _targetFrameActive = false;
+  bool get isTargetFrameActive => _targetFrameActive;
+
+  /// Bật / Tắt khung ngắm độc lập native (bay tự do giữa 2 màn hình)
+  Future<void> toggleTargetFrame() async {
+    if (!Platform.isWindows) return;
+    _targetFrameActive = !_targetFrameActive;
+    if (_targetFrameActive) {
+      await _native.showTargetFrame();
+      startScanning();
+    } else {
+      await _native.hideTargetFrame();
+      stopScanning();
+    }
+    notifyListeners();
+  }
+
+  Future<void> showTargetFrame() async {
+    if (!Platform.isWindows) return;
+    _targetFrameActive = true;
+    await _native.showTargetFrame();
+    startScanning();
+    notifyListeners();
+  }
+
+  Future<void> hideTargetFrame() async {
+    if (!Platform.isWindows) return;
+    _targetFrameActive = false;
+    await _native.hideTargetFrame();
+    stopScanning();
+    notifyListeners();
+  }
 
   String _ocrLanguage = 'en-US';
   TranslationDirection _direction = TranslationDirection.enToVi;
@@ -428,31 +563,74 @@ class ScreenOcrController extends ChangeNotifier {
 
   Future<void> _performScanCycle() async {
     if (!_isScanning || _isProcessing) return;
-    if (_clientW <= 20 || _clientH <= 20) return;
+
+    // 1. Kiểm tra trạng thái khung ngắm độc lập native
+    if (_targetFrameActive) {
+      final isNativeVisible = await _native.isTargetFrameVisible();
+      if (!isNativeVisible) {
+        _targetFrameActive = false;
+        notifyListeners();
+        return;
+      }
+
+      final isNativeScanning = await _native.isTargetFrameScanning();
+      if (!isNativeScanning) {
+        _status = 'Khung OCR đang tạm dừng. Bấm [▶ BẮT ĐẦU] trên khung để quét.';
+        notifyListeners();
+        return;
+      }
+    }
 
     _isProcessing = true;
     try {
-      final ocrRes = await _native.captureAndOcr(
-        clientX: _clientX,
-        clientY: _clientY,
-        clientW: _clientW,
-        clientH: _clientH,
-        scale: _scale,
-        language: _ocrLanguage,
-      );
+      Map<String, dynamic>? ocrRes;
+
+      // 2. Chụp và nhận diện
+      if (_targetFrameActive) {
+        final frameRect = await _native.getTargetFrameRect();
+        if (frameRect != null && frameRect['width']! > 20 && frameRect['height']! > 20) {
+          ocrRes = await _native.captureAndOcrAbsolute(
+            x: frameRect['x']!,
+            y: frameRect['y']!,
+            width: frameRect['width']!,
+            height: frameRect['height']!,
+            language: _ocrLanguage,
+          );
+        }
+      } else {
+        if (_clientW <= 20 || _clientH <= 20) return;
+        ocrRes = await _native.captureAndOcr(
+          clientX: _clientX,
+          clientY: _clientY,
+          clientW: _clientW,
+          clientH: _clientH,
+          scale: _scale,
+          language: _ocrLanguage,
+        );
+      }
 
       if (ocrRes == null || ocrRes['success'] != true) {
         final err = ocrRes?['error']?.toString() ?? 'Lỗi không xác định';
-        _status = 'Lỗi OCR: $err';
+        _status = err;
         notifyListeners();
         return;
       }
 
       final rawText = ocrRes['text']?.toString() ?? '';
+
+      // BẢO VỆ CHỐNG TỰ QUÉT GIAO DIỆN APP CHÍNH
+      if (_isInternalAppText(rawText)) {
+        _status = 'Vui lòng kéo khung sang vùng Zoom/Teams/tài liệu cần dịch.';
+        notifyListeners();
+        return;
+      }
+
       final newSegment = _deduplicator.extractNewText(rawText);
 
-      // Only emit when genuinely new text appears!
+      // Chỉ phát bản dịch khi phát hiện nội dung mới thực sự!
       if (newSegment != null && newSegment.trim().isNotEmpty) {
+        if (_isInternalAppText(newSegment)) return;
+
         final now = DateTime.now();
         final logItem = OcrLogItem(
           timestamp: now,
@@ -462,13 +640,13 @@ class ScreenOcrController extends ChangeNotifier {
         );
 
         _items.add(logItem);
-        _status = 'Đã phát hiện tin nhắn mới, đang dịch...';
+        _status = 'Đã phát hiện văn bản mới, đang dịch...';
         notifyListeners();
 
         // Translate asynchronously
         _translateAndRecord(logItem);
       } else {
-        _status = 'Đang quét ô chat (không có tin mới)';
+        _status = 'Đang quét (không có chữ mới)...';
         notifyListeners();
       }
     } catch (e) {
@@ -479,10 +657,27 @@ class ScreenOcrController extends ChangeNotifier {
     }
   }
 
+  static bool _isInternalAppText(String text) {
+    final lower = text.toLowerCase();
+    return lower.contains('bắt đầu dịch') ||
+        lower.contains('bài giảng') ||
+        lower.contains('họp online') ||
+        lower.contains('đeo tai nghe') ||
+        lower.contains('đang quét ocr') ||
+        lower.contains('khung quét ocr') ||
+        lower.contains('vùng quét ocr') ||
+        lower.contains('live translation') ||
+        lower.contains('phụ đề nổi') ||
+        lower.contains('sẵn sàng') ||
+        lower.contains('zoom / teams / youtube');
+  }
+
   Future<void> _translateAndRecord(OcrLogItem item) async {
     try {
       final translated = await translator(item.original, _direction.from, _direction.to);
       item.translated = translated.isNotEmpty ? translated : item.original;
+      // Đẩy bản dịch trực tiếp vào luồng chính của Main App để hiển thị và tóm tắt
+      onOcrSentence?.call(item.original, item.translated);
     } catch (e) {
       item.translated = '[Lỗi dịch: $e]';
     } finally {

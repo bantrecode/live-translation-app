@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
@@ -10,7 +10,6 @@ import '../core/screen_ocr.dart';
 import '../core/services.dart';
 import 'live_page.dart';
 import 'mini_subtitle.dart';
-import 'ocr_overlay.dart';
 import 'records_page.dart';
 import 'settings_page.dart';
 
@@ -33,6 +32,7 @@ class _HomeState extends State<Home> with WindowListener {
 
   // On exit, stop helper processes and OCR timer so they do not keep holding resources.
   late final _lifecycle = AppLifecycleListener(onExitRequested: () async {
+    _ocrController?.hideTargetFrame();
     _ocrController?.dispose();
     widget.engine.dispose();
     return AppExitResponse.exit;
@@ -48,6 +48,7 @@ class _HomeState extends State<Home> with WindowListener {
   @override
   void dispose() {
     if (Platform.isWindows) windowManager.removeListener(this);
+    _ocrController?.hideTargetFrame();
     _ocrController?.dispose();
     _lifecycle.dispose();
     super.dispose();
@@ -102,38 +103,25 @@ class _HomeState extends State<Home> with WindowListener {
   }
 
   Future<void> _setOcrOverlay(bool on) async {
-    if (Platform.isWindows && on && !_mini && !_ocrOverlay) {
-      _mainRect = await windowManager.getBounds();
+    _ocrController ??= ScreenOcrController(
+      translator: widget.engine.router.translate,
+      onOcrSentence: (original, translated) {
+        widget.engine.addChatLine(original, translated);
+      },
+    );
+
+    if (Platform.isWindows) {
+      if (on) {
+        await _ocrController!.showTargetFrame();
+      } else {
+        await _ocrController!.hideTargetFrame();
+      }
     }
-    _ocrController ??= ScreenOcrController(translator: widget.engine.router.translate);
     setState(() => _ocrOverlay = on);
-    if (!Platform.isWindows) return;
-
-    await windowManager.setAlwaysOnTop(on);
-    await windowManager.setOpacity(1.0);
-    await windowManager.setBackgroundColor(on ? Colors.transparent : const Color(0xFFFFFFFF));
-
-    if (on) {
-      final saved = widget.settings.ocrRect;
-      final usable = saved != null && await _onScreen(saved);
-      await windowManager.setSize(usable ? saved.size : const Size(960, 460));
-      if (usable) await windowManager.setPosition(saved.topLeft);
-    } else {
-      _ocrController?.stopScanning();
-      final main = _mainRect;
-      await windowManager.setSize(main?.size ?? const Size(1100, 760));
-      if (main != null) await windowManager.setPosition(main.topLeft);
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_ocrOverlay && _ocrController != null) {
-      return OcrOverlayPage(
-        controller: _ocrController!,
-        onClose: () => _setOcrOverlay(false),
-      );
-    }
     if (_mini) {
       return MiniSubtitle(
         engine: widget.engine,
@@ -146,7 +134,8 @@ class _HomeState extends State<Home> with WindowListener {
         settings: widget.settings,
         engine: widget.engine,
         onMini: () => _setMini(true),
-        onOcr: () => _setOcrOverlay(true),
+        onOcr: () => _setOcrOverlay(!_ocrOverlay),
+        isOcrActive: _ocrOverlay,
       ),
       RecordsPage(settings: widget.settings, engine: widget.engine),
       SettingsPage(settings: widget.settings, engine: widget.engine),
@@ -176,9 +165,17 @@ class _HomeState extends State<Home> with WindowListener {
                         child: Padding(
                           padding: const EdgeInsets.only(bottom: 16),
                           child: IconButton.filledTonal(
-                            tooltip: 'Dịch ô chat Teams/Zoom (OCR)',
-                            icon: const Icon(Icons.crop_free),
-                            onPressed: () => _setOcrOverlay(true),
+                            tooltip: _ocrOverlay
+                                ? 'Đang mở khung OCR (Nhấn để đóng)'
+                                : 'Dịch ô chat Teams/Zoom (Khung quét độc lập)',
+                            style: _ocrOverlay
+                                ? IconButton.styleFrom(
+                                    backgroundColor: Theme.of(context).colorScheme.primary,
+                                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                                  )
+                                : null,
+                            icon: Icon(_ocrOverlay ? Icons.crop_free : Icons.crop_free_outlined),
+                            onPressed: () => _setOcrOverlay(!_ocrOverlay),
                           ),
                         ),
                       ),

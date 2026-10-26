@@ -18,6 +18,7 @@ class Source {
 const sources = {
   'sys': Source('sys', 'Đối tác', 'en', 'en', 'vi'),
   'mic': Source('mic', 'Tôi', 'vi', 'vi', 'en'),
+  'chat': Source('chat', 'Ô chat (OCR)', 'en', 'en', 'vi'),
 };
 
 const sampleRate = 16000;

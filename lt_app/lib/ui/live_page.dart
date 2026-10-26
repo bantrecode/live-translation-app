@@ -9,11 +9,19 @@ import '../core/services.dart';
 import 'theme.dart';
 
 class LivePage extends StatefulWidget {
-  const LivePage({super.key, required this.settings, required this.engine, required this.onMini, this.onOcr});
+  const LivePage({
+    super.key,
+    required this.settings,
+    required this.engine,
+    required this.onMini,
+    this.onOcr,
+    this.isOcrActive = false,
+  });
   final VoidCallback? onOcr;
   final Settings settings;
   final Engine engine;
   final VoidCallback onMini;
+  final bool isOcrActive;
   @override
   State<LivePage> createState() => _LivePageState();
 }
@@ -262,6 +270,16 @@ class _LivePageState extends State<LivePage> {
                 Text('Đang nghe  $_clock', style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600)),
               ]),
             ),
+          if (widget.isOcrActive)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(color: Colors.amber.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.crop_free, size: 12, color: Colors.deepOrange),
+                SizedBox(width: 6),
+                Text('Đang quét OCR', style: TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.w600, fontSize: 12)),
+              ]),
+            ),
           const SizedBox(width: 4),
           IconButton(tooltip: 'Giảm cỡ chữ', icon: const Icon(Icons.text_decrease), onPressed: () => _setFont(_font - 2)),
           IconButton(tooltip: 'Tăng cỡ chữ', icon: const Icon(Icons.text_increase), onPressed: () => _setFont(_font + 2)),
@@ -283,8 +301,16 @@ class _LivePageState extends State<LivePage> {
             ),
             if (widget.onOcr != null)
               IconButton.filledTonal(
-                tooltip: 'Dịch ô chat Teams/Zoom (OCR Màn hình)',
-                icon: const Icon(Icons.crop_free),
+                tooltip: widget.isOcrActive
+                    ? 'Đang mở khung OCR (Nhấn để đóng khung)'
+                    : 'Dịch ô chat Teams/Zoom (Khung quét độc lập)',
+                style: widget.isOcrActive
+                    ? IconButton.styleFrom(
+                        backgroundColor: cs.primary,
+                        foregroundColor: cs.onPrimary,
+                      )
+                    : null,
+                icon: Icon(widget.isOcrActive ? Icons.crop_free : Icons.crop_free_outlined),
                 onPressed: widget.onOcr,
               ),
           ],
@@ -455,10 +481,13 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isLecture = mode == Mode.study;
+    final isOcr = line.source == 'chat';
+    final isLecture = mode == Mode.study && line.source == 'sys';
     final mine = line.source == 'mic' && !isLecture;
-    final color = mine ? meColor : partnerColor;
-    final label = isLecture ? 'Bài giảng' : sources[line.source]!.label;
+    final color = isOcr ? const Color(0xFF0D9488) : (mine ? meColor : partnerColor);
+    final label = isOcr
+        ? 'Văn bản màn hình (OCR)'
+        : (isLecture ? 'Bài giảng' : (sources[line.source]?.label ?? 'Đối tác'));
     // main text is always Vietnamese: the translation of the other side, or what I said
     final main = mine ? line.original : line.translated;
     final sub = mine ? line.translated : line.original;
@@ -482,6 +511,10 @@ class _Bubble extends StatelessWidget {
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(mainAxisSize: MainAxisSize.min, children: [
+              if (isOcr) ...[
+                Icon(Icons.crop_free, size: 13, color: color),
+                const SizedBox(width: 4),
+              ],
               Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12)),
               const SizedBox(width: 8),
               Text(stamp(line.seconds), style: TextStyle(color: cs.outline, fontSize: 12)),

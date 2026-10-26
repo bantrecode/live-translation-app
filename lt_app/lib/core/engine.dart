@@ -89,6 +89,14 @@ class Engine extends ChangeNotifier {
 
   double get elapsed => _clock.elapsedMilliseconds / 1000;
 
+  /// Thêm một câu nhận diện được từ ô chat màn hình (OCR) vào luồng dịch chính
+  void addChatLine(String original, String translated) {
+    final line = Line(elapsed, 'chat', original);
+    line.translated = translated;
+    lines.add(line);
+    notifyListeners();
+  }
+
   void _set(String s, [double? progress]) {
     status = s;
     downloadProgress = progress;
