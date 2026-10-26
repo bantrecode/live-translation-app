@@ -207,7 +207,8 @@ class _RecordsPageState extends State<RecordsPage> {
 
   void _openFile(File f) {
     if (Platform.isWindows) {
-      Process.run('cmd', ['/c', 'start', '', f.path.replaceAll('/', '\\')]);
+      // Dùng explorer.exe trực tiếp, tránh gọi cmd.exe /c start để không bị CrowdStrike/EDR gắn cờ LOLBIN
+      Process.run('explorer.exe', [f.path.replaceAll('/', '\\')]);
     }
   }
 
