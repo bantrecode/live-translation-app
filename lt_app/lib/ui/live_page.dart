@@ -23,6 +23,9 @@ class _LivePageState extends State<LivePage> {
   late var _mode = widget.settings.mode;
   late var _font = widget.settings.fontSize;
   late var _showOriginal = widget.settings.showOriginal;
+  late bool _hideStudyNotice = widget.settings.hideStudyNotice;
+  late bool _hideFaceNotice = widget.settings.hideFaceNotice;
+  bool _showNoticeManual = false;
   var _follow = true;
   Timer? _ticker;
 
@@ -82,33 +85,60 @@ class _LivePageState extends State<LivePage> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final isDesktop = Platform.isWindows;
     final running = e.state == EngineState.running;
     final loading = e.state == EngineState.loading;
     return Column(children: [
       _header(context, running, loading),
       if (e.micWarning.isNotEmpty)
         _banner(e.micWarning, Colors.orange, Icons.mic_off),
-      if (_mode == Mode.meeting && !widget.settings.headphones)
+      if (isDesktop && _mode == Mode.meeting && !widget.settings.headphones)
         _banner(
             'Họp online: nên đeo tai nghe. Nếu dùng loa ngoài, app sẽ bỏ qua micro khi loa đang phát '
             '(vào Cài đặt → bật "đang đeo tai nghe" nếu bạn dùng tai nghe).',
             Colors.amber,
             Icons.headphones),
-      if (_mode == Mode.faceToFace)
+      if (isDesktop && _mode == Mode.faceToFace)
         _banner(
             'Gặp mặt: đặt laptop giữa hai người, cách mỗi người khoảng 0,5–1 m, nơi yên tĩnh. '
             'App nghe cả hai: tiếng Anh của người đối diện (dịch sang Việt) và tiếng Việt của bạn (dịch sang Anh), tự nhận ra ngôn ngữ từng câu.',
             Colors.blue,
             Icons.people_alt_outlined),
+      if (!isDesktop && _mode == Mode.faceToFace && (!_hideFaceNotice || _showNoticeManual))
+        _banner(
+            'Hội thoại 2 chiều: Đặt điện thoại giữa hai người (cách 0,5–1 m). '
+            'App tự động nhận diện tiếng Anh và tiếng Việt qua Micro để dịch trực tiếp.',
+            Colors.blue,
+            Icons.phone_android,
+            onClose: () {
+              setState(() {
+                _hideFaceNotice = true;
+                _showNoticeManual = false;
+              });
+              widget.settings.hideFaceNotice = true;
+            }),
+      if (!isDesktop && _mode == Mode.study && (!_hideStudyNotice || _showNoticeManual))
+        _banner(
+            'Lưu ý: Ứng dụng thu âm bài giảng trực tiếp qua Micro điện thoại. '
+            'Android không hỗ trợ thu âm thanh nội bộ từ app khác (YouTube, Zoom...) do chính sách bảo mật của hệ điều hành.',
+            Colors.amber,
+            Icons.info_outline,
+            onClose: () {
+              setState(() {
+                _hideStudyNotice = true;
+                _showNoticeManual = false;
+              });
+              widget.settings.hideStudyNotice = true;
+            }),
       Expanded(
         child: Stack(children: [
           e.lines.isEmpty
               ? _empty(context, running, loading)
               : ListView.builder(
                   controller: _scroll,
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                   itemCount: e.lines.length,
-                  itemBuilder: (_, i) => _Bubble(e.lines[i], _font, _showOriginal),
+                  itemBuilder: (_, i) => _Bubble(e.lines[i], _font, _showOriginal, mode: _mode),
                 ),
           if (!_follow && e.lines.isNotEmpty)
             Positioned(
@@ -128,15 +158,26 @@ class _LivePageState extends State<LivePage> {
     ]);
   }
 
-  Widget _banner(String text, Color color, IconData icon) => Container(
+  Widget _banner(String text, Color color, IconData icon, {VoidCallback? onClose}) => Container(
         width: double.infinity,
-        margin: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-        padding: const EdgeInsets.all(10),
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
         decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(10)),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(icon, size: 18, color: color),
           const SizedBox(width: 8),
-          Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 12.5, height: 1.3))),
+          if (onClose != null) ...[
+            const SizedBox(width: 4),
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onClose,
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: Icon(Icons.close, size: 16, color: color),
+              ),
+            ),
+          ],
         ]),
       );
 
@@ -152,11 +193,16 @@ class _LivePageState extends State<LivePage> {
         children: [
           SegmentedButton<Mode>(
             showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: Mode.study, icon: Icon(Icons.school_outlined), label: Text('Học')),
-              ButtonSegment(value: Mode.meeting, icon: Icon(Icons.groups_outlined), label: Text('Họp online')),
-              ButtonSegment(value: Mode.faceToFace, icon: Icon(Icons.people_alt_outlined), label: Text('Gặp mặt')),
-            ],
+            segments: isDesktop
+                ? const [
+                    ButtonSegment(value: Mode.study, icon: Icon(Icons.school_outlined), label: Text('Học')),
+                    ButtonSegment(value: Mode.meeting, icon: Icon(Icons.groups_outlined), label: Text('Họp online')),
+                    ButtonSegment(value: Mode.faceToFace, icon: Icon(Icons.people_alt_outlined), label: Text('Gặp mặt')),
+                  ]
+                : const [
+                    ButtonSegment(value: Mode.faceToFace, icon: Icon(Icons.people_alt_outlined), label: Text('Gặp mặt 2 chiều')),
+                    ButtonSegment(value: Mode.study, icon: Icon(Icons.mic_external_on_outlined), label: Text('Nghe giảng (Micro)')),
+                  ],
             selected: {_mode},
             onSelectionChanged: (running || loading)
                 ? null
@@ -166,12 +212,27 @@ class _LivePageState extends State<LivePage> {
                   },
           ),
           Tooltip(
-            message: switch (_mode) {
-              Mode.study => 'Học: nghe âm thanh bài giảng/video (Zoom, Teams, YouTube)',
-              Mode.meeting => 'Họp online: nghe âm thanh hội thoại và micro của bạn',
-              Mode.faceToFace => 'Gặp mặt: đặt điện thoại giữa hai người, tự nhận diện tiếng Anh/Việt',
-            },
-            child: Icon(Icons.info_outline, size: 18, color: cs.outline),
+            message: isDesktop
+                ? switch (_mode) {
+                    Mode.study => 'Học: nghe âm thanh bài giảng/video từ loa máy tính (Zoom, Teams, YouTube)',
+                    Mode.meeting => 'Họp online: nghe âm thanh hội thoại loa và micro của bạn',
+                    Mode.faceToFace => 'Gặp mặt: đặt laptop giữa hai người, tự nhận diện tiếng Anh/Việt',
+                  }
+                : switch (_mode) {
+                    Mode.faceToFace => 'Bấm để hiện/ẩn lưu ý: đặt điện thoại giữa hai người, tự nhận diện Anh/Việt để dịch hai chiều',
+                    Mode.study => 'Bấm để hiện/ẩn lưu ý: thu tiếng Anh từ giảng viên/người nói qua Micro điện thoại để dịch sang tiếng Việt',
+                    Mode.meeting => 'Gặp mặt qua Micro điện thoại',
+                  },
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () {
+                setState(() => _showNoticeManual = !_showNoticeManual);
+              },
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Icon(Icons.info_outline, size: 20, color: _showNoticeManual ? cs.primary : cs.outline),
+              ),
+            ),
           ),
           ValueListenableBuilder<bool>(
             valueListenable: e.network.online,
@@ -236,12 +297,40 @@ class _LivePageState extends State<LivePage> {
     final cs = Theme.of(context).colorScheme;
     final isDesktop = Platform.isWindows;
     if (running || loading) {
+      final progress = e.downloadProgress;
       return Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (loading) const CircularProgressIndicator() else Icon(Icons.hearing, size: 48, color: cs.primary),
-          const SizedBox(height: 16),
-          Text(loading ? e.status : 'Đang nghe... bản dịch sẽ hiện ở đây', style: TextStyle(color: cs.outline)),
-        ]),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (loading) ...[
+              if (progress != null) ...[
+                SizedBox(
+                  width: 220,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(value: progress, minHeight: 8),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '${(progress * 100).toInt()}%',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: cs.primary,
+                      ),
+                ),
+              ] else
+                const CircularProgressIndicator(),
+            ] else
+              Icon(Icons.hearing, size: 48, color: cs.primary),
+            const SizedBox(height: 16),
+            Text(
+              loading ? e.status : 'Đang nghe... bản dịch sẽ hiện ở đây',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: cs.outline, height: 1.4),
+            ),
+          ]),
+        ),
       );
     }
     Widget step(IconData i, String t) => Padding(
@@ -302,7 +391,7 @@ class _LivePageState extends State<LivePage> {
         ),
         const SizedBox(width: 12),
         if (running) ...[
-          _Meters(engine: e, showSys: isDesktop && _mode != Mode.faceToFace, showMic: _mode != Mode.study),
+          _Meters(engine: e, showSys: isDesktop && _mode != Mode.faceToFace, showMic: !isDesktop || _mode != Mode.study),
           const SizedBox(width: 12),
           IconButton.outlined(
             tooltip: e.paused ? 'Tiếp tục' : 'Tạm dừng',
@@ -357,17 +446,19 @@ class _Meters extends StatelessWidget {
 
 /// Chat-style bubble: the other side on the left, me on the right.
 class _Bubble extends StatelessWidget {
-  const _Bubble(this.line, this.fontSize, this.showOriginal);
+  const _Bubble(this.line, this.fontSize, this.showOriginal, {this.mode = Mode.faceToFace});
   final Line line;
   final double fontSize;
   final bool showOriginal;
+  final Mode mode;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final mine = line.source == 'mic';
+    final isLecture = mode == Mode.study;
+    final mine = line.source == 'mic' && !isLecture;
     final color = mine ? meColor : partnerColor;
-    final label = sources[line.source]!.label;
+    final label = isLecture ? 'Bài giảng' : sources[line.source]!.label;
     // main text is always Vietnamese: the translation of the other side, or what I said
     final main = mine ? line.original : line.translated;
     final sub = mine ? line.translated : line.original;

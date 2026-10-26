@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'dart:ui' show Rect;
 
@@ -8,18 +9,27 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config.dart';
 
-/// Free Google Translate "gtx" endpoint.
+/// Free Google Translate "gtx" endpoint with standard browser headers and fast retry.
 Future<String> translate(String text, String from, String to) async {
-  if (text.isEmpty) return '';
-  final uri = Uri.https('translate.googleapis.com', '/translate_a/single',
-      {'client': 'gtx', 'sl': from, 'tl': to, 'dt': 't', 'q': text});
-  var res = await http.get(uri).timeout(const Duration(seconds: 15));
+  if (text.trim().isEmpty) return '';
+  final uri = Uri.https('translate.googleapis.com', '/translate_a/single', {
+    'client': 'gtx',
+    'sl': from,
+    'tl': to,
+    'dt': 't',
+    'q': text,
+  });
+  final headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept': '*/*',
+  };
+  var res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 6));
   if (res.statusCode == 429 || res.statusCode >= 500) {
-    // transient rate limit: one retry
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-    res = await http.get(uri).timeout(const Duration(seconds: 15));
+    // transient rate limit: one fast retry
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 6));
   }
-  if (res.statusCode != 200) throw Exception('Translate ${res.statusCode}');
+  if (res.statusCode != 200) throw Exception('Google Translate HTTP ${res.statusCode}');
   final parts = jsonDecode(utf8.decode(res.bodyBytes))[0] as List;
   return parts.map((p) => p[0] as String? ?? '').join();
 }
@@ -81,7 +91,23 @@ class Settings extends ChangeNotifier {
   int? _getInt(String k) => _p != null ? _p.getInt(k) : _fallback[k] as int?;
 
   /// Whisper model for English speech (the other side).
-  String get englishModel => _getString('englishModel') ?? 'distil-large-v3.5';
+  String get englishModel {
+    final v = _getString('englishModel');
+    if (v != null && v.isNotEmpty) return v;
+    if (!Platform.isWindows && !Platform.isLinux && !Platform.isMacOS) {
+      return 'base.en';
+    }
+    return 'distil-large-v3.5';
+  }
+
+  /// Model for speech recognition on mobile / Vietnamese speech (tiny, base, small).
+  String get vietnameseModel {
+    final v = _getString('vietnameseModel');
+    if (v != null && v.isNotEmpty) return v;
+    return 'small'; // Chuẩn xác cao cho Tiếng Việt (chuẩn dấu, ngữ pháp)
+  }
+  set vietnameseModel(String v) => set('vietnameseModel', v);
+
   String get geminiKey => _getString('geminiKey') ?? '';
   String get anthropicKey => _getString('anthropicKey') ?? '';
   double get speechRms => _getDouble('speechRms') ?? 250;
@@ -93,8 +119,19 @@ class Settings extends ChangeNotifier {
     for (final m in Mode.values) {
       if (m.name == v) return m;
     }
+    // Mobile devices default to face-to-face (bidirectional conversation using mic)
+    if (!Platform.isWindows && !Platform.isLinux && !Platform.isMacOS) {
+      return Mode.faceToFace;
+    }
     return lectureMode ? Mode.study : Mode.meeting;
   }
+
+  /// Whether the mobile notice banners have been dismissed by the user.
+  bool get hideStudyNotice => _getBool('hideStudyNotice') ?? false;
+  set hideStudyNotice(bool v) => set('hideStudyNotice', v);
+
+  bool get hideFaceNotice => _getBool('hideFaceNotice') ?? false;
+  set hideFaceNotice(bool v) => set('hideFaceNotice', v);
 
   /// Minimum loudness (int16 RMS) of microphone speech. Lower than the system-audio value because a
   /// laptop microphone hears people from a distance, much quieter than digital audio.

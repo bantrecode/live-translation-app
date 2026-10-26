@@ -63,10 +63,9 @@ class NetworkStatus {
     return ok;
   }
 
-  /// An online request just failed: assume offline right away (so the next sentences go straight to the
-  /// offline engines) and verify in the background.
+  /// An online request just failed: verify reachability in the background
+  /// without locking out future requests.
   void reportFailure() {
-    online.value = false;
     unawaited(check().then((_) => _schedule()));
   }
 

@@ -43,6 +43,10 @@ class Engine extends ChangeNotifier {
     router = TranslateRouter(localAi, translate,
         isOnline: () => network.online.value, onOnlineFailure: network.reportFailure);
     unawaited(network.start());
+    if (Platform.isAndroid) {
+      unawaited(router.mobile.ensureModel('en', 'vi'));
+      unawaited(router.mobile.ensureModel('vi', 'en'));
+    }
   }
 
   /// Engine that produced the latest translation: 'online' (Google) or 'local' (envit5).
@@ -81,11 +85,13 @@ class Engine extends ChangeNotifier {
 
   /// Short note about the background Gemini refinement (shown under the transcript).
   var refineNote = '';
+  double? downloadProgress;
 
   double get elapsed => _clock.elapsedMilliseconds / 1000;
 
-  void _set(String s) {
+  void _set(String s, [double? progress]) {
     status = s;
+    downloadProgress = progress;
     notifyListeners();
   }
 
@@ -142,9 +148,10 @@ class Engine extends ChangeNotifier {
     this.mode = mode;
     notifyListeners();
     try {
+      final isDesktop = Platform.isWindows;
       final wanted = switch (mode) {
-        Mode.study => {'sys'},
-        Mode.meeting => {'sys', 'mic'},
+        Mode.study => isDesktop ? {'sys'} : {'mic'},
+        Mode.meeting => isDesktop ? {'sys', 'mic'} : {'mic'},
         Mode.faceToFace => {'mic'},
       };
 
@@ -162,14 +169,18 @@ class Engine extends ChangeNotifier {
 
       // Spawn separate dedicated worker isolates for each stream
       for (final id in wanted) {
-        final model = id == 'sys' ? settings.englishModel : vietnameseModel;
+        final model = (id == 'sys' || (mode == Mode.study && !isDesktop))
+            ? settings.englishModel
+            : settings.vietnameseModel;
         if (_workers.containsKey(id) && _activeWorkerModel[id] == model) {
           continue; // reuse existing worker isolate if model matches
         }
         _workers[id]?.dispose();
         _workers.remove(id);
 
-        final label = id == 'sys' ? 'Loa ($model)' : 'Mic ($model)';
+        final label = id == 'sys'
+            ? 'Loa ($model)'
+            : (mode == Mode.study ? 'Micro bài giảng ($model)' : 'Micro ($model)');
         _set('Đang nạp mô hình cho $label...');
         final paths = await ModelManager.ensure(model, _set);
         _workers[id] = await SttWorker.start(paths, threads: threads);
@@ -188,8 +199,8 @@ class Engine extends ChangeNotifier {
             _clock,
             speechRms: settings.micRms,
             adaptive: true,
-            endSilenceSec: fast ? 0.5 : 0.8, // 500ms dứt câu cắt dịch ngay
-            minSpeechSec: fast ? 0.25 : 0.35, // Cho phép nhận diện câu ngắn/từ ngắn tiếng Việt (Alo, Xin chào, Dạ, Vâng)
+            endSilenceSec: fast ? 0.65 : 0.85, // Giữ đủ nhịp thở tiếng Việt, không cắt cụt giữa chừng
+            minSpeechSec: 0.25,
             maxSegmentSec: 12.0,
           );
         } else if (mode == Mode.meeting) {
@@ -199,8 +210,8 @@ class Engine extends ChangeNotifier {
                   _clock,
                   speechRms: settings.micRms,
                   adaptive: true,
-                  endSilenceSec: fast ? 0.5 : 0.7, // 500ms dứt lời cắt dịch ngay
-                  minSpeechSec: fast ? 0.25 : 0.35, // Đón được cả câu ngắn tiếng Việt
+                  endSilenceSec: fast ? 0.65 : 0.85, // Cho câu tiếng Việt đủ thời gian lấy hơi
+                  minSpeechSec: 0.25,
                   maxSegmentSec: 10.0,
                 )
               : Segmenter(
@@ -208,15 +219,15 @@ class Engine extends ChangeNotifier {
                   speechRms: settings.speechRms,
                   adaptive: false,
                   endSilenceSec: fast ? 0.45 : 0.8, // 450ms Loa ngắt là dịch liền tức thì
-                  minSpeechSec: fast ? 0.25 : 0.35,
+                  minSpeechSec: 0.25,
                   maxSegmentSec: 10.0,
                 );
         } else {
-          // Chế độ Học (chỉ Loa sys)
+          // Chế độ Học (chỉ Loa sys trên Desktop, hoặc Micro bài giảng trên Mobile)
           _segmenters[id] = Segmenter(
             _clock,
-            speechRms: settings.speechRms,
-            adaptive: false,
+            speechRms: isDesktop ? settings.speechRms : settings.micRms,
+            adaptive: !isDesktop,
             endSilenceSec: fast ? 0.45 : 0.8,
             minSpeechSec: fast ? 0.25 : 0.35,
             maxSegmentSec: 10.0,
@@ -358,11 +369,11 @@ class Engine extends ChangeNotifier {
 
   /// After 20 s with the microphone on, warn if it has produced (almost) no signal at all.
   void _checkMicSignal() {
-    if (mode == Mode.study || _micChecked || elapsed < 20) return;
+    final isDesktop = Platform.isWindows;
+    if ((mode == Mode.study && isDesktop) || _micChecked || elapsed < 20) return;
     _micChecked = true;
     if ((_peak['mic'] ?? 0) < 40) {
-      micWarning = 'Chưa nghe thấy tiếng nào từ micro sau 20 giây. Nếu đã có người nói, hãy kiểm tra: dùng Cài đặt → '
-          'Thiết bị âm thanh → "Kiểm tra micro" để xem micro nào có tín hiệu; micro không bị tắt tiếng; âm lượng micro trong Windows; đưa máy lại gần người nói.';
+      micWarning = 'Chưa nghe thấy tiếng nào từ micro sau 20 giây. Nếu đã có người nói, hãy kiểm tra: micro không bị tắt tiếng; cấp quyền micro trong cài đặt điện thoại/máy tính; đưa máy lại gần người nói.';
       notifyListeners();
     }
   }
@@ -416,10 +427,8 @@ class Engine extends ChangeNotifier {
 
       if (mode == Mode.faceToFace) {
         // Chế độ Gặp mặt: 1 mic thu xen kẽ cả 2 người
-        // Dùng model đa ngôn ngữ (small multilingual)
-        // Cấu hình --language='' (trống) nhằm kích hoạt khả năng tự nhận diện Anh/Việt
-        // Kèm prompt mồi để định hướng tập trung 2 ngôn ngữ Anh - Việt
-        const prompt = 'hello xin chào thank you cảm ơn';
+        // Dùng prompt mồi song ngữ Anh - Việt để neo đúng ngữ âm, từ vựng và dấu câu
+        const prompt = 'Hello, how are you? Xin chào, cảm ơn bạn. Đây là cuộc hội thoại tiếng Việt và tiếng Anh có dấu đầy đủ, chuẩn chính tả.';
         final heard = await _workers['mic']!.transcribe(
           '',
           seg.samples,
@@ -432,6 +441,9 @@ class Engine extends ChangeNotifier {
         // Kiểm tra thực tế xem văn bản có dấu tiếng Việt không (tránh lỗi nhận nhầm sang en)
         if (_hasVietnameseDiacritics(heard.text)) {
           detectedLang = 'vi';
+        } else if (detectedLang == 'vi' && !_hasVietnameseDiacritics(heard.text)) {
+          // Whisper nhận nhầm tiếng Anh không dấu thành vi -> sửa thành en để dịch sang tiếng Việt
+          detectedLang = 'en';
         }
 
         if (detectedLang == 'en') {
@@ -444,20 +456,22 @@ class Engine extends ChangeNotifier {
         // Chế độ Họp Online: Cách ly tuyệt đối cấu hình và Isolate theo từng kênh
         // Tuyệt đối KHÔNG để chế độ tự động nhận diện ngôn ngữ (auto).
         // - Kênh Loa (sys): Ép cứng model chuyên Tiếng Anh với --language=en
-        // - Kênh Mic (mic): Ép cứng model đa ngôn ngữ với --language=vi
+        // - Kênh Mic (mic): Ép cứng model đa ngôn ngữ với --language=vi kèm prompt tiếng Việt chuẩn
         if (source == 'sys') {
           sourceId = 'sys';
           final result = await _workers['sys']!.transcribe('en', seg.samples);
           original = result.text;
         } else {
           sourceId = 'mic';
-          final result = await _workers['mic']!.transcribe('vi', seg.samples);
+          const viPrompt = 'Dưới đây là giọng nói tiếng Việt chuẩn, có dấu đầy đủ và đúng chính tả: xin chào, cảm ơn, tôi, chúng tôi, công việc, dự án, hôm nay, ngày mai.';
+          final result = await _workers['mic']!.transcribe('vi', seg.samples, prompt: viPrompt);
           original = result.text;
         }
       } else {
-        // Chế độ Học (chỉ Loa sys): Ép cứng Tiếng Anh --language=en
+        // Chế độ Học / Nghe giảng: Luôn là nguồn Bài giảng tiếng Anh -> dịch sang tiếng Việt
         sourceId = 'sys';
-        final result = await _workers['sys']!.transcribe('en', seg.samples);
+        final worker = _workers['sys'] ?? _workers['mic'];
+        final result = await worker!.transcribe('en', seg.samples);
         original = result.text;
       }
 

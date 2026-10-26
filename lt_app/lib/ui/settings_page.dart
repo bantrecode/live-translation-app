@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -18,6 +18,12 @@ const _englishModels = [
   ('distil-large-v3.5', 'Chính xác nhất (khuyên dùng)', 'Giọng Ấn Độ / khó nghe. Đo trên máy phát triển: ~2,4 giây/câu so với ~1,7 giây của small.en · tải ~530 MB'),
 ];
 
+const _multilingualModels = [
+  ('small', 'Chính xác cao (Khuyên dùng cho Tiếng Việt)', 'Tải ~460 MB · Nhận diện chuẩn dấu tiếng Việt, đúng ngữ pháp và từ vựng, ít lỗi nhất'),
+  ('base', 'Nhanh & Nhẹ', 'Tải ~140 MB · Nhận diện tiếng Anh tốt, tiếng Việt ở mức cơ bản, tiết kiệm pin'),
+  ('tiny', 'Siêu nhẹ', 'Tải ~75 MB · Rất nhẹ, tải nhanh nhưng tiếng Việt độ chính xác thấp'),
+];
+
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.settings, required this.engine});
   final Settings settings;
@@ -33,6 +39,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late Future<List<String>>? _geminiModels = widget.settings.geminiKey.isEmpty ? null : GeminiModels.ranked(widget.settings.geminiKey);
   late final _claude = TextEditingController(text: widget.settings.anthropicKey);
   late var _model = widget.settings.englishModel;
+  late var _viModel = widget.settings.vietnameseModel;
   late var _rms = widget.settings.speechRms;
   late var _micRms = widget.settings.micRms;
   late var _headphones = widget.settings.headphones;
@@ -690,6 +697,24 @@ class _SettingsPageState extends State<SettingsPage> {
         'Âm lượng & Micro di động',
         'Tối ưu hóa khả năng thu âm của micro điện thoại khi hội thoại song ngữ hoặc nghe bài giảng.',
         [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(children: [
+              Icon(Icons.info_outline, size: 20, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'Trên điện thoại, app sử dụng Micro ngoài để thu âm giọng nói trực tiếp. Hệ điều hành Android không hỗ trợ thu trực tiếp âm thanh phát ra từ app khác (như YouTube, Zoom, Netflix) vì lý do bảo mật riêng tư.',
+                  style: TextStyle(fontSize: 12.5, height: 1.3),
+                ),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 12),
           DropdownButtonFormField<double>(
             initialValue: s.micGain,
             isExpanded: true,
@@ -839,25 +864,39 @@ class _SettingsPageState extends State<SettingsPage> {
         child: ListView(padding: const EdgeInsets.all(20), children: [
           Text('Cài đặt', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 16),
-          _section('Nhận diện tiếng Anh', 'Chạy trên máy, miễn phí. Mô hình được tải về ở lần ghi âm kế tiếp sau khi đổi.', [
-            for (final m in _englishModels)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(_model == m.$1 ? Icons.radio_button_checked : Icons.radio_button_off,
-                    color: _model == m.$1 ? cs.primary : cs.outline),
-                title: Text(m.$2),
-                subtitle: Text(m.$3),
-                onTap: () {
-                  setState(() => _model = m.$1);
-                  s.set('englishModel', m.$1);
-                },
-              ),
-          ]),
           if (Platform.isWindows) ...[
+            _section('Nhận diện tiếng Anh (Whisper)', 'Chạy trên máy, miễn phí. Mô hình được tải về ở lần ghi âm kế tiếp sau khi đổi.', [
+              for (final m in _englishModels)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(_model == m.$1 ? Icons.radio_button_checked : Icons.radio_button_off,
+                      color: _model == m.$1 ? cs.primary : cs.outline),
+                  title: Text(m.$2),
+                  subtitle: Text(m.$3),
+                  onTap: () {
+                    setState(() => _model = m.$1);
+                    s.set('englishModel', m.$1);
+                  },
+                ),
+            ]),
             ListenableBuilder(listenable: s, builder: (_, _) => _offlineSection(context)),
             ListenableBuilder(listenable: s, builder: (_, _) => _subtitleSection(context)),
             _deviceSection(),
           ] else ...[
+            _section('Mô hình nhận diện giọng nói (AI Offline)', 'Tự động nhận diện hai chiều Anh - Việt qua Micro điện thoại. Chạy offline trên máy.', [
+              for (final m in _multilingualModels)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(_viModel == m.$1 ? Icons.radio_button_checked : Icons.radio_button_off,
+                      color: _viModel == m.$1 ? cs.primary : cs.outline),
+                  title: Text(m.$2),
+                  subtitle: Text(m.$3),
+                  onTap: () {
+                    setState(() => _viModel = m.$1);
+                    s.set('vietnameseModel', m.$1);
+                  },
+                ),
+            ]),
             _mobileAudioSection(),
           ],
           _section('Tốc độ phản hồi & Chế độ Họp', null, [

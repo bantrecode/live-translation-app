@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:isolate';
 
+import 'package:archive/archive.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
@@ -11,7 +13,7 @@ export 'path_helper.dart' show modelRoots;
 const _releases = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models';
 
 /// Downloads and unpacks a Whisper model on first use. [name] is a sherpa-onnx release name such as
-/// `small`, `small.en` or `distil-large-v3.5`.
+/// `tiny`, `base`, `small`, `small.en` or `distil-large-v3.5`.
 class ModelManager {
   static Future<ModelPaths?> find(String name) async {
     Directory? dir;
@@ -37,7 +39,37 @@ class ModelManager {
     return (enc == null || dec == null || tok == null) ? null : ModelPaths(enc, dec, tok);
   }
 
-  static Future<ModelPaths> ensure(String name, void Function(String status) onStatus) async {
+  static Future<void> _extractTarBz2(File archiveFile, Directory destDir) async {
+    // On Windows, bsdtar is built-in and significantly faster
+    if (Platform.isWindows) {
+      try {
+        final r = await Process.run('tar', ['-xjf', archiveFile.path, '-C', destDir.path]);
+        if (r.exitCode == 0) return;
+      } catch (_) {}
+    }
+
+    // Pure Dart extraction using `archive` package:
+    // Fully cross-platform, works natively on Android, iOS, Windows, Linux, macOS
+    final archivePath = archiveFile.path;
+    final destPath = destDir.path;
+    await Isolate.run(() {
+      final bytes = File(archivePath).readAsBytesSync();
+      final tarBytes = BZip2Decoder().decodeBytes(bytes);
+      final tarArchive = TarDecoder().decodeBytes(tarBytes);
+      for (final file in tarArchive) {
+        final outPath = '$destPath/${file.name}';
+        if (file.isFile) {
+          final outFile = File(outPath);
+          outFile.parent.createSync(recursive: true);
+          outFile.writeAsBytesSync(file.content as List<int>);
+        } else {
+          Directory(outPath).createSync(recursive: true);
+        }
+      }
+    });
+  }
+
+  static Future<ModelPaths> ensure(String name, void Function(String status, [double? progress]) onStatus) async {
     final existing = await find(name);
     if (existing != null) return existing;
 
@@ -54,15 +86,19 @@ class ModelManager {
     await for (final chunk in res.stream) {
       sink.add(chunk);
       got += chunk.length;
-      if (total > 0) onStatus('Đang tải mô hình Whisper "$name": ${(got * 100 ~/ total)}%');
+      final percent = total > 0 ? (got * 100 ~/ total) : 0;
+      final progress = total > 0 ? (got / total) : null;
+      final mbGot = (got / (1024 * 1024)).toStringAsFixed(1);
+      final mbTotal = total > 0 ? (total / (1024 * 1024)).toStringAsFixed(1) : '?';
+      onStatus('Đang tải mô hình Whisper "$name": $percent% ($mbGot / $mbTotal MB)', progress);
     }
     await sink.close();
 
-    onStatus('Đang giải nén mô hình...');
-    // Windows 10+ ships bsdtar, which handles .tar.bz2 natively
-    final r = await Process.run('tar', ['-xjf', archive.path, '-C', dir.path]);
-    if (r.exitCode != 0) throw Exception('Giải nén thất bại: ${r.stderr}');
-    archive.deleteSync();
+    onStatus('Đang giải nén mô hình Whisper "$name"...', null);
+    await _extractTarBz2(archive, dir);
+    if (archive.existsSync()) {
+      archive.deleteSync();
+    }
 
     final found = await find(name);
     if (found == null) throw Exception('Không tìm thấy file mô hình sau khi giải nén');
