@@ -167,7 +167,7 @@ Nếu giọng vẫn khó, các hướng tiếp theo: từ điển thuật ngữ/
 - [x] Dịch vụ Kotlin thu mic + AudioPlaybackCapture (Android 10+, kênh lt/android_audio), tách luồng mic và playback sys tương tự Windows.
 - [x] Tối ưu hóa mô hình Whisper nhỏ (base.en / small) cho Android: Cấu hình sherpa_onnx NDK arm64-v8a và package record PCM16 sẵn sàng chạy mượt trên điện thoại.
 - [x] Bố cục một cột, thanh điều hướng dưới (NavigationBar Material 3) tự động thích ứng trên màn hình dọc điện thoại, hỗ trợ tóm tắt AI đa mô hình (Gemini/Claude) khi có mạng.
-- [x] Tích hợp trực tiếp công cụ biên dịch Android SDK & OpenJDK 17 vào môi trường máy tính (`D:\dev\`); xuất bản thành công gói Release APK: [LiveTranslation_v1.0.0.apk](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0.apk) (170.7 MB).
+- [x] Tích hợp trực tiếp công cụ biên dịch Android SDK & OpenJDK 17 vào môi trường máy tính (`D:\dev\`); xuất bản thành công gói Release APK: `dist/LiveTranslation_v1.0.0.apk` (170.7 MB).
 
 ### Windows
 - [x] Tạm dừng / tiếp tục; tự lưu bản nháp mỗi 30 giây để không mất khi app sập.
@@ -197,9 +197,9 @@ Nếu giọng vẫn khó, các hướng tiếp theo: từ điển thuật ngữ/
 - [x] Chế độ Dịch siêu tốc (Phản hồi tức thì: ngắt VAD 450ms, polling âm thanh 40ms, tận dụng tối đa đa luồng CPU).
 <!-- Đã loại bỏ: Diarization tách nhiều người nói trong luồng loa do gây trễ lớn và quá tải CPU -->
 - [x] Đóng gói bộ cài (installer) và ký số:
-  - Script build tự động tại thư mục gốc [build_installer.ps1](file:///d:/live%20translation%20app/build_installer.ps1).
-  - Tự động gom binary, icon đa độ phân giải, các file DLL phụ trợ (`sherpa-onnx-c-api.dll`, `onnxruntime.dll`, `record_windows_plugin.dll`, v.v.) vào thư mục chuẩn [dist/Dist_Package](file:///d:/live%20translation%20app/dist/Dist_Package).
-  - Cấu hình Inno Setup [installer_config.iss](file:///d:/live%20translation%20app/installer_config.iss) tạo file Setup.exe hoàn chỉnh và xuất gói [dist/LiveTranslation_v1.0.0_Portable.zip](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0_Portable.zip).
+  - Script build tự động [installer/build_installer.ps1](../installer/build_installer.ps1).
+  - Tự động gom binary, icon đa độ phân giải, các file DLL phụ trợ (`sherpa-onnx-c-api.dll`, `onnxruntime.dll`, `record_windows_plugin.dll`, v.v.) vào thư mục chuẩn `dist/Dist_Package`.
+  - Cấu hình Inno Setup [installer/installer_config.iss](../installer/installer_config.iss) tạo file Setup.exe hoàn chỉnh và xuất gói `dist/LiveTranslation_v1.3.0_Portable.zip`.
   - Khử toàn bộ đường dẫn cứng `D:\`, sử dụng cơ chế tìm đường dẫn tương đối động (`Platform.resolvedExecutable`, `Directory.current.path`, và `getApplicationSupportDirectory()`) giúp ứng dụng chạy được trên mọi máy tính khác.
 
 ### Tính năng không khả dụng / Đã loại bỏ khỏi lộ trình

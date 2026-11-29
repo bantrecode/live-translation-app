@@ -15,10 +15,9 @@ param(
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
-$RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-if (-not $RootDir) {
-    $RootDir = "D:\live translation app"
-}
+# Script nam trong thu muc installer/, goc du an la thu muc cha
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$RootDir = Split-Path -Parent $ScriptDir
 $LtAppDir = Join-Path $RootDir "lt_app"
 $DistDir = Join-Path $RootDir "dist"
 $DistPackage = Join-Path $DistDir "Dist_Package"
@@ -123,13 +122,15 @@ foreach ($p in $IsccPaths) {
     if (Test-Path $p) { $Iscc = $p; break }
 }
 
-$IssFile = Join-Path $RootDir "installer_config.iss"
+$InnoOk = $false
+$IssFile = Join-Path $ScriptDir "installer_config.iss"
 
 if ($Iscc -and (Test-Path $IssFile)) {
     Write-Host "Tim thay Inno Setup Compiler: $Iscc" -ForegroundColor Green
     Write-Host "Dang bien dich file cai dat Setup.exe..."
     & $Iscc $IssFile
     if ($LASTEXITCODE -eq 0) {
+        $InnoOk = $true
         Write-Host "Bo cai dat Setup.exe da tao thanh cong trong thu muc dist/!" -ForegroundColor Green
     }
 } else {
@@ -149,10 +150,10 @@ Write-Host "Goi Portable da san sang: $PortableZip ($ZipSize MB)" -ForegroundCol
 # Bien dich bo cai Setup.exe tu dong bang .NET Framework csc.exe neu chua co Inno Setup
 $SetupExe = Join-Path $DistDir "LiveTranslation_Setup_v1.3.0.exe"
 $CscExe = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-$InstallerCs = Join-Path $RootDir "tools\Installer.cs"
+$InstallerCs = Join-Path $ScriptDir "Installer.cs"
 $IconIco = Join-Path $LtAppDir "windows\runner\resources\app_icon.ico"
 
-if ((Test-Path $CscExe) -and (Test-Path $InstallerCs) -and (Test-Path $PortableZip)) {
+if ((-not $InnoOk) -and (Test-Path $CscExe) -and (Test-Path $InstallerCs) -and (Test-Path $PortableZip)) {
     Write-Host "`nDang bien dich bo cai Setup.exe tu dong (C# / .NET)..." -ForegroundColor Cyan
     & $CscExe /target:winexe /win32icon:"$IconIco" /resource:"$PortableZip" /r:System.Windows.Forms.dll,System.Drawing.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll /out:"$SetupExe" "$InstallerCs" | Out-Null
     if ($LASTEXITCODE -eq 0 -and (Test-Path $SetupExe)) {
