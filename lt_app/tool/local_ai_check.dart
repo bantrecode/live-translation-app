@@ -1,7 +1,7 @@
 // ignore_for_file: avoid_print
 // Dev check of the offline translator + router (no UI). usage: dart run tool/local_ai_check.dart <models-root>
-import 'package:live_translation/core/local_ai.dart';
-import 'package:live_translation/core/translate_router.dart';
+import 'package:live_translation/core/ai/local_ai.dart';
+import 'package:live_translation/core/translate/translate_router.dart';
 
 Future<void> main(List<String> a) async {
   final ai = LocalAi([a[0]]);

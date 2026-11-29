@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:live_translation/core/ai_router.dart';
-import 'package:live_translation/core/services.dart';
+import 'package:live_translation/core/ai/ai_router.dart';
+import 'package:live_translation/core/data/services.dart';
 
 void main() {
   group('Comprehensive AI Summary Principles', () {

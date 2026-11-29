@@ -2,7 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:live_translation/core/segmenter.dart';
+import 'package:live_translation/core/audio/segmenter.dart';
 
 Int16List tone(double rms, {int n = 1600, int seed = 1}) {
   final r = Random(seed);

@@ -1,6 +1,6 @@
 // ignore_for_file: avoid_print
 // Dev check of the Gemini helpers against the real API. usage: dart run tool/gemini_check.dart <apikey>
-import 'package:live_translation/core/gemini.dart';
+import 'package:live_translation/core/ai/gemini.dart';
 
 Future<void> main(List<String> a) async {
   final key = a[0];

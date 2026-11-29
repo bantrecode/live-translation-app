@@ -3,9 +3,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:live_translation/core/ai_router.dart';
-import 'package:live_translation/core/gemini.dart';
-import 'package:live_translation/core/local_ai.dart';
+import 'package:live_translation/core/ai/ai_router.dart';
+import 'package:live_translation/core/ai/gemini.dart';
+import 'package:live_translation/core/ai/local_ai.dart';
 
 const sample = '''
 [00:05] Đối tác (EN): Okay everyone, let's start. The goal today is to decide the release date for version two.

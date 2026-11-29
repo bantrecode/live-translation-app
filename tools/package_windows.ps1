@@ -14,7 +14,7 @@ $ErrorActionPreference = "Stop"
 $app = Join-Path $PSScriptRoot "../lt_app"
 
 Push-Location $app
-flutter build windows --release
+flutter build windows --release --no-tree-shake-icons
 Pop-Location
 
 if (Test-Path $Out) { Remove-Item $Out -Recurse -Force }

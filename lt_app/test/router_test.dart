@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:live_translation/core/ai_router.dart';
-import 'package:live_translation/core/local_ai.dart';
-import 'package:live_translation/core/network_status.dart';
-import 'package:live_translation/core/translate_router.dart';
+import 'package:live_translation/core/ai/ai_router.dart';
+import 'package:live_translation/core/ai/local_ai.dart';
+import 'package:live_translation/core/system/network_status.dart';
+import 'package:live_translation/core/translate/translate_router.dart';
 
 void main() {
   final noLocal = LocalAi(['/nonexistent']);

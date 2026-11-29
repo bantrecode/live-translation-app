@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:live_translation/core/gemini.dart';
+import 'package:live_translation/core/ai/gemini.dart';
 
 void main() {
   // names as returned by Google's model list for a real key on 2026-10-21

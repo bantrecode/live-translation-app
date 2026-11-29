@@ -6,7 +6,7 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:live_translation/core/segmenter.dart';
+import 'package:live_translation/core/audio/segmenter.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 sherpa.OfflineRecognizer make(String dir, String lang) {

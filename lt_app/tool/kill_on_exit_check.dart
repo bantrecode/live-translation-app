@@ -2,7 +2,7 @@
 // Starts a long-running child, ties it to this process, then exits abruptly. The child must die with us.
 import 'dart:io';
 
-import 'package:live_translation/core/kill_on_exit.dart';
+import 'package:live_translation/core/system/kill_on_exit.dart';
 
 Future<void> main(List<String> a) async {
   final p = await Process.start('ping', ['-t', '127.0.0.1']);

@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:live_translation/core/screen_ocr.dart';
+import 'package:live_translation/core/ocr/screen_ocr.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

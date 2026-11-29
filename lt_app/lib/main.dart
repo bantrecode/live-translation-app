@@ -5,10 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:window_manager/window_manager.dart';
 
-import 'core/engine.dart';
-import 'core/services.dart';
-import 'ui/home.dart';
-import 'ui/theme.dart';
+import 'core/engine/engine.dart';
+import 'core/data/services.dart';
+import 'ui/shell/home.dart';
+import 'ui/theme/theme.dart';
 
 bool get isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
@@ -66,11 +66,15 @@ class App extends StatelessWidget {
   final Engine engine;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'Live Translation',
-        debugShowCheckedModeBanner: false,
-        theme: buildTheme(Brightness.light),
-        darkTheme: buildTheme(Brightness.dark),
-        home: Home(settings: settings, engine: engine),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: settings,
+        builder: (_, _) => MaterialApp(
+          title: 'Live Translation',
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(Brightness.light),
+          darkTheme: buildTheme(Brightness.dark),
+          themeMode: settings.darkMode ? ThemeMode.dark : ThemeMode.light,
+          home: Home(settings: settings, engine: engine),
+        ),
       );
 }

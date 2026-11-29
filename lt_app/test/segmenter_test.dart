@@ -2,8 +2,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:live_translation/core/config.dart';
-import 'package:live_translation/core/segmenter.dart';
+import 'package:live_translation/core/config/config.dart';
+import 'package:live_translation/core/audio/segmenter.dart';
 
 void main() {
   test('cuts one segment after speech followed by silence', () {

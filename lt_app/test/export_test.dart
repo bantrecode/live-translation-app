@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:live_translation/core/export.dart';
+import 'package:live_translation/core/data/export.dart';
 
 const sample = '''[00:05] Đối tác (EN): Hello everyone.
 [00:05] Đối tác (VI): Xin chào mọi người.

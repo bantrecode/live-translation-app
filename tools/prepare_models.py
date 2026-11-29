@@ -11,6 +11,7 @@ Output layout (same as the app's model folders):
     llama/             llama.cpp llama-server.exe (CPU build)
     llm/               small instruct model in GGUF format (summaries / refinement offline)
     whisper-<name>/    sherpa-onnx Whisper models for speech recognition
+    streaming-zipformer-en/  streaming recogniser for the live draft (instant words while speaking)
 
 Every step is skipped when its output already exists, so it is safe to re-run.
 Needs internet, ~5 GB of disk, and Python 3.10+ on PATH (virtual environments are created under tools/.venv-*).
@@ -112,6 +113,66 @@ def step_whisper(out: Path, name: str) -> None:
     archive.unlink()
 
 
+STREAMING_URL = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
+                 "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2")
+
+
+def step_streaming(out: Path) -> None:
+    """Small streaming recogniser that shows words while the speaker is still talking (live draft)."""
+    dest = out / "streaming-zipformer-en"
+    if dest.exists() and any(dest.rglob("tokens.txt")):
+        return print("streaming-zipformer-en: already there")
+    print("streaming-zipformer-en: downloading")
+    archive = out / "streaming-zipformer-en.tar.bz2"
+    download(STREAMING_URL, archive)
+    dest.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive, "r:bz2") as t:
+        t.extractall(dest)
+    archive.unlink()
+
+
+def step_streaming_large(out: Path) -> None:
+    """Larger, clearly more accurate streaming model (~310 MB) for the live draft."""
+    dest = out / "streaming-zipformer-en-large"
+    if dest.exists() and any(dest.rglob("tokens.txt")):
+        return print("streaming-zipformer-en-large: already there")
+    print("streaming-zipformer-en-large: downloading")
+    archive = out / "streaming-zipformer-en-large.tar.bz2"
+    download("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
+             "sherpa-onnx-streaming-zipformer-en-2023-06-26.tar.bz2", archive)
+    dest.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive, "r:bz2") as t:
+        t.extractall(dest)
+    archive.unlink()
+
+
+def step_speaker(out: Path) -> None:
+    """Voice-embedding model (~26 MB) used to tell apart 2-4 speakers."""
+    dest = out / "speaker-embedding"
+    dest.mkdir(parents=True, exist_ok=True)
+    f = dest / "wespeaker_en_voxceleb_resnet34.onnx"
+    if f.exists() and f.stat().st_size > 1_000_000:
+        return print("speaker-embedding: already there")
+    print("speaker-embedding: downloading")
+    download("https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
+             "wespeaker_en_voxceleb_resnet34.onnx", f)
+
+
+def step_vietnamese(out: Path) -> None:
+    """Fast Vietnamese recogniser (zipformer transducer, ~60 MB, ~50 ms per sentence vs ~1.5 s for Whisper small)."""
+    dest = out / "vi-zipformer"
+    if dest.exists() and any(dest.rglob("tokens.txt")):
+        return print("vi-zipformer: already there")
+    print("vi-zipformer: downloading")
+    archive = out / "vi-zipformer.tar.bz2"
+    download("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
+             "sherpa-onnx-zipformer-vi-int8-2025-04-20.tar.bz2", archive)
+    dest.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive, "r:bz2") as t:
+        t.extractall(dest)
+    archive.unlink()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default=str(ROOT.parent / "offline_models"), help="output folder (default: offline_models/)")
@@ -131,6 +192,11 @@ def main() -> None:
         step_llm(out)
     for name in args.whisper or []:
         step_whisper(out, name)
+    step_streaming(out)
+    step_streaming_large(out)
+    step_speaker(out)
+    step_vietnamese(out)
+    step_whisper(out, "tiny")  # language identification for face-to-face mode
     print(f"\nDone. Offline models are in {out}")
 
 
