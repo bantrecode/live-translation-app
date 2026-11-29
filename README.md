@@ -1,6 +1,32 @@
 # Live Translation
 
-Dịch trực tiếp Anh ⇄ Việt cho Windows (và Android): nghe âm thanh Zoom/Teams/video hoặc micro, hiện bản dịch gần như tức thì, tách người nói, lưu bản ghi và tóm tắt bằng AI.
+Dịch trực tiếp Anh ⇄ Việt cho Windows và Android: nghe âm thanh Zoom/Teams/video hoặc micro, hiện bản dịch gần như tức thì, tách người nói (Người 1, 2, 3…), lưu bản ghi theo thư mục và tạo biên bản chi tiết bằng AI.
+
+## Tải về
+
+**[➡ Trang tải bản mới nhất (Releases)](../../releases/latest)**
+
+| Thiết bị | File | Ghi chú |
+|---|---|---|
+| Windows 10/11 (khuyên dùng) | `LiveTranslation_Setup_v1.4.0.exe` | Bộ cài, bấm đúp để cài |
+| Windows (không cần cài) | `LiveTranslation_v1.4.0_Portable.zip` | Giải nén rồi mở `live_translation.exe` |
+| Android (điện thoại đời mới) | `LiveTranslation_v1.4.0_arm64-v8a.apk` | Đa số máy từ 2017 trở lại |
+| Android (máy cũ) | `LiveTranslation_v1.4.0_armeabi-v7a.apk` | |
+
+Lần chạy đầu cần có mạng để app tải các mô hình nhận diện còn thiếu (vài chục đến vài trăm MB, chỉ một lần).
+
+**Windows báo "không xác định nhà phát hành"?** Bộ cài được ký bằng chứng chỉ tự tạo. Bấm *More info → Run anyway*, hoặc cài trước file `LiveTranslation_Certificate.cer` (có trong Releases).
+
+**Android:** mở file `.apk` trên điện thoại, cho phép "cài từ nguồn không xác định" khi được hỏi. Android không cho thu âm thanh nội bộ của app khác, nên chủ yếu dùng micro.
+
+## Tính năng chính
+- Hiện chữ và bản dịch ngay khi đang nói; mọi chế độ nhắm tới dưới ~1 giây.
+- Ba chế độ: Học (âm thanh máy), Họp online (máy + micro), Gặp mặt (một micro, tự nhận Anh/Việt).
+- Tách 2–4 người nói bằng giọng, đổi tên được, lưu vào bản ghi.
+- Bản ghi gom theo thư mục (ví dụ theo khách hàng), xuất Markdown / SRT / Word.
+- Biên bản AI chi tiết (Gemini / Claude / AI trên máy), chạy offline được.
+
+---
 
 ## Cấu trúc thư mục
 
@@ -28,6 +54,7 @@ cd lt_app
 flutter run -d windows                                  # chạy thử
 flutter test                                            # chạy test
 flutter build windows --release --no-tree-shake-icons   # build bản Windows
-cd .. && powershell -File installer/build_installer.ps1 # đóng gói bộ cài vào dist/
+cd .. && powershell -File installer/build_installer.ps1 # đóng gói bộ cài Windows vào dist/
+powershell -File tools/android/build_apk.ps1            # build APK Android vào dist/
 python tools/prepare_models.py                          # tạo mô hình offline
 ```

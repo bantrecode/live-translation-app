@@ -18,8 +18,10 @@ Write-Host "JAVA_HOME: $env:JAVA_HOME"
 Write-Host "ANDROID_HOME: $env:ANDROID_HOME"
 Write-Host "FLUTTER: $FlutterBin"
 
-$LtAppDir = "D:\live translation app\lt_app"
+$LtAppDir = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "lt_app"
 Set-Location $LtAppDir
+# phien ban lay tu pubspec.yaml (vi du 1.4.0)
+$Version = ((Select-String -Path (Join-Path $LtAppDir "pubspec.yaml") -Pattern "^version:\s*([0-9.]+)").Matches[0].Groups[1].Value)
 
 Write-Host "`n=== BAT DAU BIEN DICH FLUTTER BUILD APK RELEASE (UNIVERSAL) ===" -ForegroundColor Yellow
 & "$FlutterBin\flutter.bat" build apk --release
@@ -28,12 +30,12 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-$DistDir = "D:\live translation app\dist"
+$DistDir = Join-Path (Split-Path -Parent $LtAppDir) "dist"
 if (!(Test-Path $DistDir)) { New-Item -ItemType Directory -Path $DistDir -Force | Out-Null }
 
 $ApkFile = Join-Path $LtAppDir "build\app\outputs\flutter-apk\app-release.apk"
 if (Test-Path $ApkFile) {
-    $DestApk = Join-Path $DistDir "LiveTranslation_v1.0.0.apk"
+    $DestApk = Join-Path $DistDir "LiveTranslation_v${Version}.apk"
     Copy-Item $ApkFile $DestApk -Force
     $ApkSize = [math]::Round((Get-Item $DestApk).Length / 1MB, 2)
     Write-Host "`n==========================================================" -ForegroundColor Green
@@ -52,7 +54,7 @@ if ($LASTEXITCODE -ne 0) {
 
 $Arm64Apk = Join-Path $LtAppDir "build\app\outputs\flutter-apk\app-arm64-v8a-release.apk"
 if (Test-Path $Arm64Apk) {
-    $DestArm64 = Join-Path $DistDir "LiveTranslation_v1.0.0_arm64-v8a.apk"
+    $DestArm64 = Join-Path $DistDir "LiveTranslation_v${Version}_arm64-v8a.apk"
     Copy-Item $Arm64Apk $DestArm64 -Force
     $Arm64Size = [math]::Round((Get-Item $DestArm64).Length / 1MB, 2)
     Write-Host "   + Ban ARM64-v8a (dien thoai hien dai): $DestArm64 ($Arm64Size MB)" -ForegroundColor Green
@@ -60,7 +62,7 @@ if (Test-Path $Arm64Apk) {
 
 $Armv7Apk = Join-Path $LtAppDir "build\app\outputs\flutter-apk\app-armeabi-v7a-release.apk"
 if (Test-Path $Armv7Apk) {
-    $DestArmv7 = Join-Path $DistDir "LiveTranslation_v1.0.0_armeabi-v7a.apk"
+    $DestArmv7 = Join-Path $DistDir "LiveTranslation_v${Version}_armeabi-v7a.apk"
     Copy-Item $Armv7Apk $DestArmv7 -Force
     $Armv7Size = [math]::Round((Get-Item $DestArmv7).Length / 1MB, 2)
     Write-Host "   + Ban ARMv7 (dien thoai cu): $DestArmv7 ($Armv7Size MB)" -ForegroundColor Green
