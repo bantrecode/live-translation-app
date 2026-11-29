@@ -20,7 +20,7 @@ namespace LiveTranslationInstaller
 
             var form = new Form
             {
-                Text = "Cài đặt Live Translation v1.0.0",
+                Text = "Cài đặt Live Translation v1.3.0",
                 Width = 460,
                 Height = 220,
                 FormBorderStyle = FormBorderStyle.FixedDialog,
@@ -31,7 +31,7 @@ namespace LiveTranslationInstaller
 
             var lblTitle = new Label
             {
-                Text = "Đang cài đặt Live Translation v1.0.0...",
+                Text = "Đang cài đặt Live Translation v1.3.0...",
                 Font = new Font("Segoe UI", 12, FontStyle.Bold),
                 Location = new Point(25, 25),
                 AutoSize = true
@@ -74,7 +74,13 @@ namespace LiveTranslationInstaller
 
                     // Extract embedded zip
                     var assembly = Assembly.GetExecutingAssembly();
-                    using (var stream = assembly.GetManifestResourceStream("LiveTranslation_v1.0.0_Portable.zip"))
+                    // the embedded package is named after the version, so find it by suffix instead of a fixed name
+                    string resourceName = null;
+                    foreach (var n in assembly.GetManifestResourceNames())
+                    {
+                        if (n.EndsWith("_Portable.zip", StringComparison.OrdinalIgnoreCase)) { resourceName = n; break; }
+                    }
+                    using (var stream = resourceName == null ? null : assembly.GetManifestResourceStream(resourceName))
                     {
                         if (stream == null)
                         {
