@@ -65,6 +65,14 @@ Mã nguồn trong `lt_app/lib/` được chia theo nhóm; mỗi thư mục chỉ
 - **Bản ghi:** danh sách các lần ghi, xem lại, tóm tắt AI, xuất Markdown/SRT, sao chép, mở thư mục, xoá.
 - **Cài đặt:** chọn mô hình tiếng Anh, giao diện phụ đề nổi, tai nghe (lọc tiếng vọng), từ điển sửa lỗi, độ nhạy tiếng nói, API key tóm tắt.
 
+## 5d. Thư mục bản ghi và biên bản chi tiết (v1.4)
+
+- **Thư mục bản ghi:** tab Bản ghi có nút **Thư mục mới**; mỗi thư mục là một thư mục con thật của `Documents\LiveTranslation\` (ví dụ `Netgear`). Menu ⋮ của bản ghi → **Chuyển vào thư mục…** chuyển cả file `.txt`, `.summary.md`, `.docx`, `.md`, `.srt` đi cùng nhau. Thư mục đổi tên được; xoá thư mục thì các bản ghi được đưa ra danh sách chung chứ không bị xoá.
+- **Biên bản chi tiết** (mặc định; chip "Ngắn gọn" để dùng kiểu cũ): `summaryPromptDetailed` yêu cầu đi từ đầu đến cuối, không giới hạn độ dài, mỗi ý một dòng kèm mốc thời gian và người nói, giữ nguyên số liệu/tên/bước thao tác, có bảng thuật ngữ, bảng số liệu, quyết định, action items, câu hỏi mở và ghi chú các đoạn nhận diện nghi sai.
+- **Bản ghi dài:** trên 28.000 ký tự thì chia khối ~16.000 ký tự, mỗi khối viết thành ghi chú chi tiết rồi mới gộp thành biên bản (`summarizeWith` trong `ai_router.dart`), nên cuộc họp nhiều giờ không bị nén thành vài đoạn. Gemini/Claude được nâng giới hạn đầu ra (32.000 / 16.000 token) và thời gian chờ.
+- **Hiển thị:** tóm tắt được vẽ bằng Markdown thật (tiêu đề, **đậm**, danh sách, bảng) thay vì chữ `#`, `**` thô (`ui/widgets/markdown_view.dart`).
+- Lưu ý: AI chạy trên máy (Qwen nhỏ) vẫn dùng prompt cũ vì mô hình nhỏ không giữ nổi biên bản dài.
+
 ## 5a. Tốc độ (v1.1)
 
 Nguyên nhân chậm trước đây: Whisper chỉ chạy **sau khi** người nói dứt câu và tốn cố định ~2 giây (mô hình lớn), rồi mới tới bước dịch (mỗi câu mở lại kết nối HTTPS).

@@ -83,7 +83,7 @@ class GeminiException implements Exception {
 
 /// One generateContent call. Throws [GeminiException] on a non-200 answer.
 Future<String> _call(String key, String model, String prompt,
-    {String? system, Map<String, dynamic>? schema, Duration timeout = const Duration(seconds: 120)}) async {
+    {String? system, Map<String, dynamic>? schema, int? maxTokens, Duration timeout = const Duration(seconds: 120)}) async {
   final res = await http
       .post(
         Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent'),
@@ -105,6 +105,7 @@ Future<String> _call(String key, String model, String prompt,
           ],
           'generationConfig': {
             'temperature': 0.2,
+            'maxOutputTokens': ?maxTokens,
             if (schema != null) 'responseMimeType': 'application/json',
             'responseSchema': ?schema,
           },
@@ -127,7 +128,7 @@ Future<String> _call(String key, String model, String prompt,
 /// (5xx) or too slow. If models turn out to be gone, the list is re-fetched from Google once and
 /// tried again. Other errors (bad key, bad request) are raised at once.
 Future<String> geminiGenerate(String key, String preferred, String prompt,
-    {String? system, Map<String, dynamic>? schema}) async {
+    {String? system, Map<String, dynamic>? schema, int? maxTokens, Duration? timeout}) async {
   final auto = preferred.isEmpty || preferred == geminiAuto;
   var refreshed = false;
   while (true) {
@@ -137,7 +138,8 @@ Future<String> geminiGenerate(String key, String preferred, String prompt,
     var sawGone = false;
     for (final m in models) {
       try {
-        final out = await _call(key, m, prompt, system: system, schema: schema);
+        final out = await _call(key, m, prompt,
+            system: system, schema: schema, maxTokens: maxTokens, timeout: timeout ?? const Duration(seconds: 120));
         GeminiModels.lastUsed = m;
         return out;
       } on GeminiException catch (e) {

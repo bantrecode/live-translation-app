@@ -137,7 +137,7 @@ if ($Iscc -and (Test-Path $IssFile)) {
     Write-Host "Chua co Inno Setup Compiler tren may. Tao goi Portable ZIP doc lap..." -ForegroundColor Cyan
 }
 
-$PortableZip = Join-Path $DistDir "LiveTranslation_v1.3.0_Portable.zip"
+$PortableZip = Join-Path $DistDir "LiveTranslation_v1.4.0_Portable.zip"
 if (Test-Path $PortableZip) {
     Remove-Item $PortableZip -Force
 }
@@ -148,7 +148,7 @@ $ZipSize = [math]::Round((Get-Item $PortableZip).Length / 1MB, 2)
 Write-Host "Goi Portable da san sang: $PortableZip ($ZipSize MB)" -ForegroundColor Green
 
 # Bien dich bo cai Setup.exe tu dong bang .NET Framework csc.exe neu chua co Inno Setup
-$SetupExe = Join-Path $DistDir "LiveTranslation_Setup_v1.3.0.exe"
+$SetupExe = Join-Path $DistDir "LiveTranslation_Setup_v1.4.0.exe"
 $CscExe = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $InstallerCs = Join-Path $ScriptDir "Installer.cs"
 $IconIco = Join-Path $LtAppDir "windows\runner\resources\app_icon.ico"

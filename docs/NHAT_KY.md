@@ -132,3 +132,9 @@ Tài liệu ghi lại toàn bộ lộ trình kiến trúc, các quyết định 
 2. Chế độ Gặp mặt: chạy song song nhận diện Việt, Anh và nhận diện ngôn ngữ thay cho Whisper tự đoán.
 3. Siêu tốc thành mặc định; ngắt câu 0,5 giây; dịch có "chạy dự phòng" envit5 khi Google chậm hơn 0,9 giây.
 4. Thêm `tool/pipeline_check.dart`, `tool/vi_check.dart`, `tool/lid_check.dart`.
+
+## Mốc v1.4 (2026-11-29): Thư mục bản ghi, biên bản chi tiết
+
+1. Thư mục con để gom bản ghi theo khách hàng/dự án (tạo, đổi tên, xoá, chuyển bản ghi vào/ra).
+2. Prompt "Biên bản chi tiết" đầy đủ nhất, chia khối cho bản ghi dài, nâng giới hạn đầu ra của Gemini/Claude.
+3. Tóm tắt hiển thị bằng Markdown (bảng, tiêu đề, danh sách).

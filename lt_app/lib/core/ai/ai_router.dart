@@ -13,19 +13,19 @@ class AiResult<T> {
   final String by;
 }
 
-Future<String> _claude(String key, String transcript) async {
+Future<String> _claude(String key, String transcript, {String system = summaryPrompt, int maxTokens = 4096}) async {
   final res = await http.post(
     Uri.parse('https://api.anthropic.com/v1/messages'),
     headers: {'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json'},
     body: jsonEncode({
       'model': 'claude-sonnet-5-5',
-      'max_tokens': 4096,
-      'system': summaryPrompt,
+      'max_tokens': maxTokens,
+      'system': system,
       'messages': [
         {'role': 'user', 'content': transcript}
       ],
     }),
-  );
+  ).timeout(const Duration(minutes: 6));
   if (res.statusCode != 200) throw Exception('Claude ${res.statusCode}: ${res.body}');
   final content = jsonDecode(utf8.decode(res.bodyBytes))['content'] as List;
   return content.where((b) => b['type'] == 'text').map((b) => b['text']).join();
@@ -78,22 +78,59 @@ Future<String> summarizeLocal(LocalLlm llm, String transcript) async {
   );
 }
 
+/// One text generation call of an online model: (text, system prompt, max output tokens) -> answer.
+typedef SummaryGen = Future<String> Function(String text, String system, int maxTokens);
+
+/// Transcripts longer than this are not sent in one piece: each ~[_partChars] block is turned into detailed
+/// notes first, then the notes are merged. This keeps long recordings complete (one call would otherwise
+/// squeeze hours of talk into a few paragraphs).
+const _singleCallChars = 28000;
+const _partChars = 16000;
+
+Future<String> summarizeWith(SummaryGen gen, String transcript, {required bool full}) async {
+  if (!full) return gen(transcript, summaryPrompt, 8192);
+  if (transcript.length <= _singleCallChars) return gen(transcript, summaryPromptDetailed, 32000);
+  final chunks = chunkTranscript(transcript, _partChars);
+  final notes = <String>[];
+  for (var i = 0; i < chunks.length; i++) {
+    notes.add(await gen('PHẦN ${i + 1}/${chunks.length} CỦA BẢN GHI:\n\n${chunks[i]}', partPromptDetailed, 16000));
+  }
+  return gen(
+    'Dưới đây là GHI CHÚ CHI TIẾT của ${chunks.length} phần liên tiếp của một bản ghi dài (theo thứ tự thời gian). '
+    'Hãy lập BIÊN BẢN CHI TIẾT hoàn chỉnh cho toàn bộ bản ghi theo đúng hướng dẫn hệ thống; giữ lại MỌI ý, số liệu, '
+    'tên và bước thao tác trong các ghi chú, không rút gọn.\n\n'
+    '${[for (var i = 0; i < notes.length; i++) '=== PHẦN ${i + 1} ===\n${notes[i]}'].join('\n\n')}',
+    summaryPromptDetailed,
+    32000,
+  );
+}
+
 /// Summary with "online first" priority: Gemini, then Claude, then the local model.
 /// Offline mode, or a device without internet ([online] false), goes straight to the local model.
-Future<AiResult<String>> summarizeRouted(Settings s, LocalAi ai, String transcript, {bool online = true}) async {
+/// [full] asks for an exhaustive minutes document instead of a short summary.
+Future<AiResult<String>> summarizeRouted(Settings s, LocalAi ai, String transcript,
+    {bool online = true, bool full = true}) async {
   if (transcript.trim().isEmpty) throw Exception('Chưa có nội dung để tóm tắt');
   final errors = <String>[];
   if (!s.offlineMode && online) {
     if (s.geminiKey.isNotEmpty) {
       try {
-        return AiResult(await geminiGenerate(s.geminiKey, s.geminiModel, transcript, system: summaryPrompt), 'Gemini');
+        final text = await summarizeWith(
+            (t, sys, max) => geminiGenerate(s.geminiKey, s.geminiModel, t,
+                system: sys, maxTokens: max, timeout: const Duration(minutes: 5)),
+            transcript,
+            full: full);
+        return AiResult(text, 'Gemini');
       } catch (e) {
         errors.add('Gemini: $e');
       }
     }
     if (s.anthropicKey.isNotEmpty) {
       try {
-        return AiResult(await _claude(s.anthropicKey, transcript), 'Claude');
+        final text = await summarizeWith(
+            (t, sys, max) => _claude(s.anthropicKey, t, system: sys, maxTokens: max > 16000 ? 16000 : max), transcript,
+            full: full);
+        return AiResult(text, 'Claude');
       } catch (e) {
         errors.add('Claude: $e');
       }

@@ -128,6 +128,9 @@ class Settings extends ChangeNotifier {
   /// Tell apart 2-4 people talking (labels "Người 1", "Người 2"... saved in the transcript).
   bool get detectSpeakers => _getBool('detectSpeakers') ?? true;
 
+  /// AI summary level: [summaryFull] (exhaustive minutes, default) or [summaryShort].
+  String get summaryDetail => _getString('summaryDetail') ?? summaryFull;
+
   /// Dark theme (default) or light theme.
   bool get darkMode => _getBool('darkMode') ?? true;
 
@@ -257,6 +260,75 @@ Hãy tự động nhận diện đặc điểm ngữ cảnh của bản ghi đ�
 - Trình bày bằng tiếng Việt mạch lạc, văn phong chuyên nghiệp, dễ đọc và dễ tra cứu.
 - Sử dụng Markdown chuẩn: Tiêu đề `##`, `###`, danh sách gạch đầu dòng, **in đậm** từ khóa quan trọng và số liệu, bảng biểu nếu phù hợp.
 - Trước khi hoàn thành, tự đối chiếu với bản ghi gốc: Đảm bảo không sót số liệu, không sót deadline, không sót người chịu trách nhiệm, không làm sai lệch ý nghĩa hoặc ngữ cảnh.
+''';
+
+
+/// Level of detail for AI summaries. [full] is an exhaustive minutes document; [short] the older, shorter style.
+const summaryFull = 'full';
+const summaryShort = 'short';
+
+const summaryPromptDetailed = '''
+Bạn là thư ký chuyên nghiệp kiêm chuyên gia phân tích. Nhiệm vụ: đọc TOÀN BỘ bản ghi hội thoại song ngữ Anh/Việt (nhận diện giọng nói tự động, mỗi câu có mốc thời gian [mm:ss], người nói và bản dịch) và lập BIÊN BẢN CHI TIẾT, ĐẦY ĐỦ NHẤT CÓ THỂ bằng tiếng Việt. Đây KHÔNG phải bản tóm tắt ngắn: người đọc phải nắm được gần như mọi điều đã được nói mà không cần đọc lại bản ghi.
+
+### 1. NGUYÊN TẮC
+- KHÔNG GIỚI HẠN ĐỘ DÀI. Độ dài của biên bản phải tương xứng với lượng thông tin: bản ghi càng dài và nhiều nội dung thì biên bản càng dài. Thà dài mà đủ còn hơn ngắn mà thiếu.
+- Đi qua bản ghi TỪ ĐẦU ĐẾN CUỐI theo thứ tự thời gian, không bỏ sót đoạn nào, kể cả phần giữa và phần cuối. Mỗi ý, mỗi lượt nói có nội dung đều phải có mặt trong biên bản.
+- KHÔNG gộp nhiều ý khác nhau thành một câu chung chung. Mỗi ý là một gạch đầu dòng riêng.
+- Chỉ lược bỏ: câu đệm vô nghĩa ("ừm", "okay", "you know"), lặp lại y nguyên, và đoạn nhận diện hỏng hoàn toàn không đọc được.
+- Tuyệt đối không bịa, không suy diễn, không biến ý kiến thành quyết định. Điều gì không có trong bản ghi thì không viết.
+- Dùng cả dòng tiếng Anh và dòng tiếng Việt của mỗi câu để đối chiếu và hiểu đúng nghĩa. Bản ghi có thể nghe nhầm tên riêng/thuật ngữ: nếu chắc chắn đó là lỗi nhận diện (ví dụ tên sản phẩm bị viết sai) thì sửa lại cho đúng và ghi chú (?) khi chưa chắc.
+
+### 2. PHẢI GIỮ NGUYÊN, KHÔNG ĐƯỢC LÀM MỜ
+- Mọi con số, thông số, đơn vị, phần trăm, giá, số lượng, kích thước, phiên bản, mã/model, tên sản phẩm, tên phần mềm, tên người, tên công ty, địa điểm, ngày giờ, mốc thời gian, deadline.
+- Mọi bước thao tác theo đúng thứ tự (cấu hình, cài đặt, quy trình), tên menu/nút/tùy chọn, lệnh, giá trị cài đặt cụ thể.
+- Mọi điều kiện ("nếu...", "chỉ khi..."), ngoại lệ, giới hạn, cảnh báo, lưu ý, yêu cầu bắt buộc.
+- Mọi câu hỏi và câu trả lời, ví dụ minh họa, so sánh, lý do, lập luận, ưu và nhược điểm.
+- Thuật ngữ chuyên ngành: giữ nguyên tiếng Anh, kèm giải nghĩa tiếng Việt khi cần.
+- Nếu bản ghi có nhiều người nói (nhãn như "Người 1", "Người 2" hoặc tên riêng): ghi rõ AI NÓI GÌ, ai hỏi, ai trả lời, ai đề xuất, ai phản đối.
+
+### 3. CẤU TRÚC BIÊN BẢN (Markdown)
+# [Tiêu đề phản ánh đúng nội dung]
+
+## 1. Thông tin chung
+Thể loại (họp / bài giảng / hướng dẫn kỹ thuật / trao đổi công việc...), chủ đề, mục tiêu, những người tham gia và vai trò (nếu có), thời lượng, bối cảnh.
+
+## 2. Tổng quan nhanh (5-10 gạch đầu dòng)
+Những điểm cốt lõi nhất để người đọc nắm ngay trước khi đọc chi tiết.
+
+## 3. Diễn biến chi tiết
+Chia theo từng chủ đề/giai đoạn, mỗi phần có tiêu đề ### kèm khoảng mốc thời gian, ví dụ "### 3.2 Cấu hình vùng phủ sóng [05:10-12:40]". Trong mỗi phần, liệt kê ĐẦY ĐỦ từng ý bằng các gạch đầu dòng, mỗi ý có mốc thời gian [mm:ss] đầu dòng và người nói nếu phân biệt được. Với nội dung hướng dẫn/quy trình thì viết thành các bước đánh số. Với hỏi đáp thì ghi "Hỏi: ... / Đáp: ...".
+
+## 4. Thuật ngữ, khái niệm và công cụ được nhắc đến
+Bảng: Thuật ngữ | Giải thích theo đúng nội dung bản ghi | Mốc thời gian.
+
+## 5. Số liệu và thông số
+Bảng: Hạng mục | Giá trị / Thông số | Ngữ cảnh | Mốc thời gian. Bỏ phần này nếu bản ghi không có số liệu.
+
+## 6. Quyết định và kết luận
+Tách rõ: [Đã xác nhận / Quyết định chính thức], [Đang thảo luận / Đề xuất] (ghi người đề xuất), [Chưa chắc chắn / Tồn đọng].
+
+## 7. Kế hoạch hành động (Action Items)
+Bảng: Việc cần làm | Người phụ trách | Thời hạn (Deadline) | Yêu cầu kết quả | Mốc thời gian. Nếu bản ghi không nêu người/thời hạn thì ghi "chưa nêu".
+
+## 8. Câu hỏi mở, rủi ro và điểm cần làm rõ
+Những gì chưa được trả lời hoặc còn mơ hồ.
+
+## 9. Lưu ý về chất lượng bản ghi
+Liệt kê (kèm mốc thời gian) các đoạn nghe không rõ, tên/thuật ngữ nghi nhận diện sai, hoặc nội dung có thể bị thiếu.
+
+### 4. KIỂM TRA TRƯỚC KHI TRẢ LỜI
+Duyệt lại bản ghi từ đầu đến cuối và tự hỏi: có đoạn nào, con số nào, tên nào, bước nào, câu hỏi nào chưa xuất hiện trong biên bản không? Nếu có, bổ sung ngay. Không được kết thúc sớm vì lý do độ dài.
+''';
+
+const partPromptDetailed = '''
+Đây là MỘT PHẦN liên tục (theo thời gian) của bản ghi hội thoại song ngữ Anh/Việt dài, mỗi câu có mốc thời gian [mm:ss] và người nói. Hãy viết lại phần này thành GHI CHÚ CHI TIẾT ĐẦY ĐỦ bằng tiếng Việt, đi từ đầu đến cuối phần, không bỏ sót ý nào:
+- Mỗi ý là một gạch đầu dòng, có mốc thời gian [mm:ss] và người nói (nếu phân biệt được).
+- Giữ nguyên mọi con số, thông số, đơn vị, tên người/sản phẩm/phần mềm/công ty, mã model, ngày giờ, deadline, tên menu/nút/lệnh.
+- Các bước thao tác viết thành bước đánh số theo đúng thứ tự. Hỏi đáp ghi rõ "Hỏi: ... / Đáp: ...".
+- Giữ mọi điều kiện, ngoại lệ, giới hạn, cảnh báo, lý do, ví dụ, so sánh.
+- Phân biệt: đã quyết định / đang thảo luận hoặc đề xuất / câu hỏi còn mở. Ghi lại việc cần làm cùng người phụ trách và thời hạn nếu có.
+- Nếu chắc đó là lỗi nhận diện (tên sản phẩm viết sai) thì sửa và ghi (?).
+- KHÔNG viết lời mở đầu hay kết luận, KHÔNG tóm tắt ngắn; chỉ ghi chú chi tiết. Độ dài tương xứng với lượng thông tin trong phần.
 ''';
 
 /// Applies glossary lines such as `jira=Jira` to recognised text (whole words, case-insensitive).

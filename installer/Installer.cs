@@ -20,7 +20,7 @@ namespace LiveTranslationInstaller
 
             var form = new Form
             {
-                Text = "Cài đặt Live Translation v1.3.0",
+                Text = "Cài đặt Live Translation v1.4.0",
                 Width = 460,
                 Height = 220,
                 FormBorderStyle = FormBorderStyle.FixedDialog,
@@ -31,7 +31,7 @@ namespace LiveTranslationInstaller
 
             var lblTitle = new Label
             {
-                Text = "Đang cài đặt Live Translation v1.3.0...",
+                Text = "Đang cài đặt Live Translation v1.4.0...",
                 Font = new Font("Segoe UI", 12, FontStyle.Bold),
                 Location = new Point(25, 25),
                 AutoSize = true

@@ -228,7 +228,7 @@ class _Sidebar extends StatelessWidget {
           () => settings.set('darkMode', Theme.of(context).brightness != Brightness.dark),
         ),
         const SizedBox(height: 6),
-        Text('v1.3', textAlign: TextAlign.center, style: TextStyle(color: cs.outline, fontSize: 11)),
+        Text('v1.4', textAlign: TextAlign.center, style: TextStyle(color: cs.outline, fontSize: 11)),
       ]),
     );
   }
