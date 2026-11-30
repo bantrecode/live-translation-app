@@ -8,12 +8,14 @@ Dịch trực tiếp Anh ⇄ Việt cho Windows và Android: nghe âm thanh Zoom
 
 | Thiết bị | File | Ghi chú |
 |---|---|---|
-| Windows 10/11 (khuyên dùng) | `LiveTranslation_Setup_v1.5.0.exe` | Bộ cài, bấm đúp để cài |
-| Windows (không cần cài) | `LiveTranslation_v1.5.0_Portable.zip` | Giải nén rồi mở `live_translation.exe` |
-| Android (điện thoại đời mới) | `LiveTranslation_v1.5.0_arm64-v8a.apk` | Đa số máy từ 2017 trở lại |
-| Android (máy cũ) | `LiveTranslation_v1.5.0_armeabi-v7a.apk` | |
+| Windows 10/11 (khuyên dùng) | [**Tải LiveTranslation_Setup_v1.5.0.exe**](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_Setup_v1.5.0.exe) (294 MB) | Bộ cài, bấm đúp để cài |
+| Windows (không cần cài) | [Tải LiveTranslation_v1.5.0_Portable.zip](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_v1.5.0_Portable.zip) (325 MB) | Giải nén rồi mở `live_translation.exe` |
+| Android (điện thoại đời mới) | [Tải LiveTranslation_v1.5.0_arm64-v8a.apk](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_v1.5.0_arm64-v8a.apk) (61 MB) | Đa số máy từ 2017 trở lại |
+| Android (máy cũ) | [Tải LiveTranslation_v1.5.0_armeabi-v7a.apk](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_v1.5.0_armeabi-v7a.apk) (47 MB) | |
 
 Lần chạy đầu cần có mạng để app tải các mô hình nhận diện còn thiếu (vài chục đến vài trăm MB, chỉ một lần).
+
+**Tải chậm?** GitHub đôi khi chậm ở Việt Nam. Bật VPN/1.1.1.1 hoặc tải lúc ít người dùng thường nhanh hơn; trình duyệt hỗ trợ tải tiếp khi bị ngắt.
 
 **Windows báo "không xác định nhà phát hành"?** Bộ cài được ký bằng chứng chỉ tự tạo. Bấm *More info → Run anyway*, hoặc cài trước file `LiveTranslation_Certificate.cer` (có trong Releases).
 
