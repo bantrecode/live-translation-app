@@ -135,6 +135,9 @@ Map<String, dynamic>? pickAsset(List<Map<String, dynamic>> assets, String platfo
     return arm64.isNotEmpty ? arm64.first : (apks.isEmpty ? null : apks.first);
   }
   final setups = assets.where((a) => has(a, (n) => n.contains('setup') && n.endsWith('.exe'))).toList();
+  // The installer only overwrites files and keeps the models already on disk, so the small Lite build is the best update
+  final lite = setups.where((a) => has(a, (n) => n.contains('lite'))).toList();
+  if (lite.isNotEmpty) return lite.first;
   return setups.isEmpty ? null : setups.first;
 }
 

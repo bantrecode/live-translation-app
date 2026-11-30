@@ -8,6 +8,8 @@
 
 param(
     [switch]$IncludeModels = $false,
+    [switch]$Lite = $false,   # ban gon: khong kem mo hinh offline. Sau khi build Inno Setup, doi ten file Setup thanh *_Lite.exe
+
     [string]$SignCertPath = "",
     [string]$SignCertPassword = ""
 )
@@ -21,6 +23,7 @@ $RootDir = Split-Path -Parent $ScriptDir
 $LtAppDir = Join-Path $RootDir "lt_app"
 $DistDir = Join-Path $RootDir "dist"
 $DistPackage = Join-Path $DistDir "Dist_Package"
+$Suffix = if ($Lite) { "_Lite" } else { "" }
 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "   LIVE TRANSLATION - BAT DAU DONG GOI BUILD RELEASE      " -ForegroundColor Cyan
@@ -78,7 +81,10 @@ if (!(Test-Path $DistModels)) {
 }
 
 $OfflineModelsDir = Join-Path $RootDir "offline_models"
-if (Test-Path $OfflineModelsDir) {
+if ($Lite) {
+    Write-Host "Ban gon: bo qua mo hinh offline (dich bang Google khi co mang)." -ForegroundColor Cyan
+    Get-ChildItem $DistModels -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+} elseif (Test-Path $OfflineModelsDir) {
     if (-not (Test-Path $DistModels)) { New-Item -ItemType Directory -Path $DistModels -Force | Out-Null }
     
     if ($IncludeModels) {
@@ -137,7 +143,7 @@ if ($Iscc -and (Test-Path $IssFile)) {
     Write-Host "Chua co Inno Setup Compiler tren may. Tao goi Portable ZIP doc lap..." -ForegroundColor Cyan
 }
 
-$PortableZip = Join-Path $DistDir "LiveTranslation_v1.5.0_Portable.zip"
+$PortableZip = Join-Path $DistDir "LiveTranslation_v1.5.0${Suffix}_Portable.zip"
 if (Test-Path $PortableZip) {
     Remove-Item $PortableZip -Force
 }
@@ -148,7 +154,7 @@ $ZipSize = [math]::Round((Get-Item $PortableZip).Length / 1MB, 2)
 Write-Host "Goi Portable da san sang: $PortableZip ($ZipSize MB)" -ForegroundColor Green
 
 # Bien dich bo cai Setup.exe tu dong bang .NET Framework csc.exe neu chua co Inno Setup
-$SetupExe = Join-Path $DistDir "LiveTranslation_Setup_v1.5.0.exe"
+$SetupExe = Join-Path $DistDir "LiveTranslation_Setup_v1.5.0${Suffix}.exe"
 $CscExe = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $InstallerCs = Join-Path $ScriptDir "Installer.cs"
 $IconIco = Join-Path $LtAppDir "windows\runner\resources\app_icon.ico"

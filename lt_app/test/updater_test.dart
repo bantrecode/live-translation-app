@@ -30,6 +30,11 @@ void main() {
       expect(pickAsset(assets, 'windows', '')!['name'], contains('Setup'));
       expect(pickAsset(assets, 'android', 'armeabi-v7a')!['name'], contains('armeabi'));
       expect(pickAsset(assets, 'android', '')!['name'], contains('arm64'));
+      final both = [
+        {'name': 'LiveTranslation_Setup_v1.5.0.exe'},
+        {'name': 'LiveTranslation_Setup_v1.5.0_Lite.exe'},
+      ];
+      expect(pickAsset(both, 'windows', '')!['name'], contains('Lite'));
       expect(pickAsset([{'name': 'notes.txt'}], 'windows', ''), isNull);
     });
 
