@@ -2,7 +2,7 @@
 ; Generates LiveTranslation_Setup.exe from Dist_Package
 
 #define MyAppName "Live Translation"
-#define MyAppVersion "1.4.0"
+#define MyAppVersion "1.5.0"
 #define MyAppPublisher "Live Translation Team"
 #define MyAppExeName "live_translation.exe"
 
@@ -15,7 +15,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=..\dist
-OutputBaseFilename=LiveTranslation_Setup_v1.4.0
+OutputBaseFilename=LiveTranslation_Setup_v1.5.0
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern

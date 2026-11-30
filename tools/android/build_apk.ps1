@@ -68,4 +68,9 @@ if (Test-Path $Armv7Apk) {
     Write-Host "   + Ban ARMv7 (dien thoai cu): $DestArmv7 ($Armv7Size MB)" -ForegroundColor Green
 }
 
+foreach ($f in Get-ChildItem $DistDir -Filter "LiveTranslation_v${Version}*.apk") {
+    $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+    "$h  $($f.Name)" | Set-Content -Path "$($f.FullName).sha256" -Encoding ascii
+}
+
 Write-Host "`nHOAN TAT DONG GOI ANDROID RELEASE THANH CONG!" -ForegroundColor Cyan

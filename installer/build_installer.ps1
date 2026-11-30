@@ -137,7 +137,7 @@ if ($Iscc -and (Test-Path $IssFile)) {
     Write-Host "Chua co Inno Setup Compiler tren may. Tao goi Portable ZIP doc lap..." -ForegroundColor Cyan
 }
 
-$PortableZip = Join-Path $DistDir "LiveTranslation_v1.4.0_Portable.zip"
+$PortableZip = Join-Path $DistDir "LiveTranslation_v1.5.0_Portable.zip"
 if (Test-Path $PortableZip) {
     Remove-Item $PortableZip -Force
 }
@@ -148,7 +148,7 @@ $ZipSize = [math]::Round((Get-Item $PortableZip).Length / 1MB, 2)
 Write-Host "Goi Portable da san sang: $PortableZip ($ZipSize MB)" -ForegroundColor Green
 
 # Bien dich bo cai Setup.exe tu dong bang .NET Framework csc.exe neu chua co Inno Setup
-$SetupExe = Join-Path $DistDir "LiveTranslation_Setup_v1.4.0.exe"
+$SetupExe = Join-Path $DistDir "LiveTranslation_Setup_v1.5.0.exe"
 $CscExe = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $InstallerCs = Join-Path $ScriptDir "Installer.cs"
 $IconIco = Join-Path $LtAppDir "windows\runner\resources\app_icon.ico"
@@ -197,6 +197,15 @@ if ($SignCertPath -and (Test-Path $SignCertPath)) {
         } catch {
             Write-Host "  ! Canh bao ky so: $_" -ForegroundColor DarkYellow
         }
+    }
+}
+
+# Ma kiem tra SHA-256 (tinh SAU khi ky so). Dinh kem file .sha256 vao Release de nut Cap nhat trong app xac minh file tai ve.
+foreach ($f in @($SetupExe, $PortableZip)) {
+    if ($f -and (Test-Path $f)) {
+        $h = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
+        "$h  $(Split-Path $f -Leaf)" | Set-Content -Path "$f.sha256" -Encoding ascii
+        Write-Host "  + SHA-256: $f.sha256" -ForegroundColor Green
     }
 }
 

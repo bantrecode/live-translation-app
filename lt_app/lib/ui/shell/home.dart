@@ -5,13 +5,17 @@ import 'package:flutter/material.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'package:package_info_plus/package_info_plus.dart';
+
 import '../../core/engine/engine.dart';
+import '../../core/system/updater.dart';
 import '../../core/ocr/screen_ocr.dart';
 import '../../core/data/services.dart';
 import '../pages/live_page.dart';
 import '../theme/theme.dart';
 import '../overlay/mini_subtitle.dart';
 import '../pages/records_page.dart';
+import '../pages/guide_page.dart';
 import '../pages/settings_page.dart';
 
 /// App shell: navigation (rail on wide windows, bottom bar on narrow ones),
@@ -44,6 +48,26 @@ class _HomeState extends State<Home> with WindowListener {
     super.initState();
     _lifecycle; // create the listener
     if (Platform.isWindows) windowManager.addListener(this);
+    _checkForUpdateQuietly();
+  }
+
+  /// At most every 12 hours, ask for a newer version in the background and say so only if there is one.
+  /// Any failure (no internet, GitHub busy) is ignored: this must never bother the user.
+  Future<void> _checkForUpdateQuietly() async {
+    final s = widget.settings;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - s.lastUpdateCheck < const Duration(hours: 12).inMilliseconds) return;
+    try {
+      final current = (await PackageInfo.fromPlatform()).version;
+      final info = await Updater(apiBase: Platform.environment['LT_UPDATE_API'] ?? 'https://api.github.com').check(current);
+      s.set('lastUpdateCheck', now);
+      if (info == null || !mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 12),
+        content: Text('Có bản mới ${info.version}. Vào Cài đặt để cập nhật.'),
+        action: SnackBarAction(label: 'Mở Cài đặt', onPressed: () => setState(() => _tab = 2)),
+      ));
+    } catch (_) {}
   }
 
   @override
@@ -140,11 +164,13 @@ class _HomeState extends State<Home> with WindowListener {
       ),
       RecordsPage(settings: widget.settings, engine: widget.engine),
       SettingsPage(settings: widget.settings, engine: widget.engine),
+      GuidePage(onOpenSettings: () => setState(() => _tab = 2)),
     ];
     final items = [
       (Icons.mic_none, Icons.mic, 'Trực tiếp'),
       (Icons.history, Icons.history, 'Bản ghi'),
       (Icons.settings_outlined, Icons.settings, 'Cài đặt'),
+      (Icons.help_outline, Icons.help, 'Hướng dẫn'),
     ];
     return LayoutBuilder(builder: (context, c) {
       final wide = c.maxWidth >= 720;

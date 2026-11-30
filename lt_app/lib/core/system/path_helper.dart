@@ -6,7 +6,7 @@ import 'package:path_provider/path_provider.dart';
 /// 1. `models/` next to the running executable (shipped with the installer/portable package).
 /// 2. `Directory.current/models` (working directory when launched from CLI or IDE).
 /// 3. The per-user application support folder.
-/// 4. Known project / offline_models development directory on local drive.
+/// 4. An `offline_models` folder at the top of any drive.
 Future<List<String>> modelRoots() async {
   final roots = <String>[];
 
@@ -49,20 +49,14 @@ Future<List<String>> modelRoots() async {
     if (!roots.contains(supportModels)) roots.add(supportModels);
   } catch (_) {}
 
-  // 4. Fallback search in development / offline storage paths
-  const commonOfflinePaths = [
-    'D:/live translation app/offline_models',
-    'C:/live translation app/offline_models',
-    'D:/live translation app/models',
-    'D:/offline_models',
-    'C:/offline_models',
-  ];
-  for (final p in commonOfflinePaths) {
-    try {
-      if (Directory(p).existsSync() && !roots.contains(p)) {
-        roots.add(p);
-      }
-    } catch (_) {}
+  // 4. An `offline_models` folder at the top of any drive (e.g. a USB stick or data disk carrying the models)
+  if (Platform.isWindows) {
+    for (var c = 'C'.codeUnitAt(0); c <= 'Z'.codeUnitAt(0); c++) {
+      final p = '${String.fromCharCode(c)}:/offline_models';
+      try {
+        if (Directory(p).existsSync() && !roots.contains(p)) roots.add(p);
+      } catch (_) {}
+    }
   }
 
   return roots;

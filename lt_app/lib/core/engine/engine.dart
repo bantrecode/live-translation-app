@@ -17,6 +17,7 @@ import '../data/services.dart';
 import '../speaker/speaker_tracker.dart';
 import '../stt/draft_worker.dart';
 import '../stt/lang_id_worker.dart';
+import '../data/library.dart';
 import '../stt/stt_worker.dart';
 import '../translate/translate_router.dart';
 
@@ -25,6 +26,18 @@ enum EngineState { idle, loading, running }
 Future<Directory> recordsDir() async {
   final dir = Directory('${(await getApplicationDocumentsDirectory()).path}/LiveTranslation');
   return dir..createSync(recursive: true);
+}
+
+/// Folder name usable as a directory name (no path characters).
+String safeFolderName(String name) => name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
+
+/// Where a new recording goes: the folder the user picked on the Live page, created if needed.
+/// An empty or unusable name means the main list.
+Future<Directory> recordTargetDir(String folder) async {
+  final root = await recordsDir();
+  final name = safeFolderName(folder);
+  if (name.isEmpty || name == '.' || name == '..') return root;
+  return Directory('${root.path}/$name')..createSync(recursive: true);
 }
 
 /// capture -> segmenter -> Whisper -> translation. The recognised text is shown immediately and the
@@ -275,6 +288,10 @@ class Engine extends ChangeNotifier {
     return false;
   }
 
+  // spellings of the folder being recorded into, read when a session starts
+  var _folderGlossary = '';
+  String get _glossary => combineGlossary(settings.glossary, _folderGlossary);
+
   Future<void> start({required Mode mode}) async {
     if (state != EngineState.idle) return;
     state = EngineState.loading;
@@ -405,7 +422,8 @@ class Engine extends ChangeNotifier {
           if (seg != null) _enqueue(e.key, seg);
         }
       });
-      final dir = await recordsDir();
+      final dir = await recordTargetDir(settings.recordFolder);
+      _folderGlossary = readFolderGlossary(await recordsDir(), safeFolderName(settings.recordFolder));
       final t = DateTime.now();
       String two(int n) => n.toString().padLeft(2, '0');
       _sessionPath = '${dir.path}/meeting_${t.year}${two(t.month)}${two(t.day)}_${two(t.hour)}${two(t.minute)}${two(t.second)}.txt';
@@ -468,7 +486,7 @@ class Engine extends ChangeNotifier {
 
   void _onDraft(String text) {
     if (paused) return;
-    draftText.value = applyGlossary(text, settings.glossary);
+    draftText.value = applyGlossary(text, _glossary);
     if (text.isEmpty) {
       draftTranslation.value = '';
       return;
@@ -531,7 +549,7 @@ class Engine extends ChangeNotifier {
       var by = 'Gemini';
       if (online) {
         try {
-          result = await refineLines(settings.geminiKey, settings.geminiModel, items, glossary: settings.glossary);
+          result = await refineLines(settings.geminiKey, settings.geminiModel, items, glossary: _glossary);
         } on Object catch (e) {
           unawaited(network.check()); // was it the connection? decide online/offline for what follows
           if (!local) rethrow;
@@ -547,7 +565,7 @@ class Engine extends ChangeNotifier {
       for (final e in result.entries) {
         if (e.key < 0 || e.key >= batch.length) continue;
         final l = batch[e.key];
-        l.original = applyGlossary(e.value.original, settings.glossary);
+        l.original = applyGlossary(e.value.original, _glossary);
         l.translated = e.value.translation;
         l.refined = true;
       }
@@ -717,7 +735,7 @@ class Engine extends ChangeNotifier {
       lastLatencyMs = sw.elapsedMilliseconds;
       if (original.isEmpty) return;
       final src = sources[sourceId]!;
-      final text = collapseRepeats(applyGlossary(original, settings.glossary));
+      final text = collapseRepeats(applyGlossary(original, _glossary));
       var spk = 0;
       final emb = voice == null ? null : await voice;
       if (emb != null) spk = _speakers.assign(emb, seg.samples.length / sampleRate);

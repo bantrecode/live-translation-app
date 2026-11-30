@@ -227,3 +227,17 @@ Nếu giọng vẫn khó, các hướng tiếp theo: từ điển thuật ngữ/
 | Bản cài kèm mô hình rất nặng (~4,6 GB) | Bỏ bớt bằng `--skip-llm` / chọn ít mô hình Whisper |
 | AI tóm tắt trên máy kém Gemini | Chỉ dùng làm dự phòng; ưu tiên trực tuyến |
 | Cần Windows 10/11 64-bit; mô hình tải lần đầu cần mạng (trừ bản cài kèm mô hình) | |
+
+
+## Nút "Cập nhật ứng dụng" và cách test
+
+Trong Cài đặt có thẻ **Cập nhật ứng dụng**: hỏi GitHub Releases (`bantrecode/live-translation-app`, bản `latest`), so với phiên bản trong `pubspec.yaml`.
+- Windows: tải `LiveTranslation_Setup_vX.Y.Z.exe` về thư mục tạm, chạy bộ cài rồi tự đóng app.
+- Android: mở link tải file `.apk` đúng CPU (arm64-v8a / armeabi-v7a) bằng trình duyệt; hệ thống Android tự cài.
+- Để app thấy bản mới, khi phát hành phải tạo Release có tag `vX.Y.Z` và đính kèm file Setup/APK theo đúng tên mà `build_installer.ps1` và script APK đã tạo.
+
+Test không cần phát hành thật:
+- `cd lt_app && flutter test test/updater_test.dart`: chạy với server GitHub giả (so phiên bản, chọn file, tải đủ/đứt giữa chừng, mất mạng, nút trên giao diện).
+- Thử trên app thật: `dart run tool/fake_release_server.dart --asset ..\dist\LiveTranslation_Setup_v1.5.0.exe`, rồi ở terminal khác `$env:LT_UPDATE_API='http://127.0.0.1:8787'; flutter run -d windows` và bấm *Kiểm tra cập nhật* trong Cài đặt.
+
+Khi phát hành: đính kèm cả file `.sha256` (script build tự tạo cạnh Setup, Portable và APK). Nút Cập nhật so mã này với file vừa tải; sai mã thì huỷ, không chạy bộ cài. App cũng tự kiểm tra bản mới khi mở (tối đa 12 giờ một lần) và chỉ báo khi có bản mới.

@@ -138,3 +138,13 @@ Tài liệu ghi lại toàn bộ lộ trình kiến trúc, các quyết định 
 1. Thư mục con để gom bản ghi theo khách hàng/dự án (tạo, đổi tên, xoá, chuyển bản ghi vào/ra).
 2. Prompt "Biên bản chi tiết" đầy đủ nhất, chia khối cho bản ghi dài, nâng giới hạn đầu ra của Gemini/Claude.
 3. Tóm tắt hiển thị bằng Markdown (bảng, tiêu đề, danh sách).
+
+## Mốc v1.5 (2026-11-30): Cập nhật trong app, tự học, thư viện bản ghi
+
+1. **Cập nhật ứng dụng:** thẻ trong Cài đặt kiểm tra GitHub Releases, tải và chạy bộ cài (Windows) hoặc mở link APK (Android); tự kiểm tra khi mở app; xác minh SHA-256 nếu có file `.sha256`. Có server giả (`tool/fake_release_server.dart`) và bộ test để thử không cần phát hành thật.
+2. **Cấu hình máy:** đọc RAM, CPU, GPU, ổ đĩa thật và đề xuất mô hình, nút áp dụng, nút sao chép thông tin gỡ lỗi. Bỏ các đường dẫn cứng ổ D:; nút "Quét lại mô hình" dùng được trên mọi máy.
+3. **Thư mục khi ghi:** chọn thư mục ngay trên màn hình Trực tiếp; bản ghi tự vào đúng thư mục. Từ điển riêng theo thư mục.
+4. **Thư viện bản ghi:** tìm kiếm toàn văn không dấu, sao lưu/khôi phục zip, tóm tắt cả thư mục. Sửa lỗi: tóm tắt và file đi kèm không đi theo bản ghi khi chuyển, đổi tên, xoá.
+5. **Tự học:** 5 loại tài liệu từ bản ghi (từ vựng, bài học, thẻ ôn có xuất Anki, trắc nghiệm, tóm tắt 1 trang).
+6. **Hướng dẫn trong app:** tab Hướng dẫn với bắt đầu nhanh, từng tính năng và cách xử lý sự cố.
+

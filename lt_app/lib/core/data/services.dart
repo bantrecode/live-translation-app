@@ -83,6 +83,12 @@ class Settings extends ChangeNotifier {
   }
   set vietnameseModel(String v) => set('vietnameseModel', v);
 
+  /// When the app last asked GitHub for a newer version (ms since epoch), so it asks at most twice a day.
+  int get lastUpdateCheck => _getInt('lastUpdateCheck') ?? 0;
+
+  /// Sub-folder of the records directory that new recordings are saved into ('' = main list).
+  String get recordFolder => _getString('recordFolder') ?? '';
+
   String get geminiKey => _getString('geminiKey') ?? '';
   String get anthropicKey => _getString('anthropicKey') ?? '';
   double get speechRms => _getDouble('speechRms') ?? 250;

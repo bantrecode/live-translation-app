@@ -9,8 +9,8 @@
 ## 1. Hướng dẫn sử dụng trên Windows Desktop
 
 ### 1.1. Cài đặt và khởi chạy
-- **Cách 1 – Bản cài đặt tự động (Khuyên dùng):** Chạy file `dist/LiveTranslation_Setup_v1.0.0.exe`, bấm *Next* để cài đặt. App sẽ tạo shortcut trên Desktop và Start Menu.
-- **Cách 2 – Bản Portable (Không cần cài đặt):** Giải nén file `dist/LiveTranslation_v1.0.0_Portable.zip`, mở thư mục và chạy trực tiếp `live_translation.exe`.
+- **Cách 1 – Bản cài đặt tự động (Khuyên dùng):** Tải `LiveTranslation_Setup_v1.5.0.exe` ở trang Releases trên GitHub rồi chạy, bấm *Next* để cài đặt. App sẽ tạo shortcut trên Desktop và Start Menu.
+- **Cách 2 – Bản Portable (Không cần cài đặt):** Giải nén file `dist/LiveTranslation_v1.5.0_Portable.zip`, mở thư mục và chạy trực tiếp `live_translation.exe`.
 - *Lưu ý SmartScreen:* Nếu Windows hiển thị cảnh báo "Windows protected your PC", hãy bấm **More info** → **Run anyway** (do app chưa đăng ký chữ ký số thương mại).
 
 ### 1.2. Ba chế độ hoạt động trên Windows
@@ -37,7 +37,7 @@ Trên thanh chọn chế độ ở đầu trang **Trực tiếp**, bạn có th�
 ## 2. Hướng dẫn sử dụng trên Điện thoại Android
 
 ### 2.1. Cài đặt trên điện thoại
-1. Chép file cài đặt [LiveTranslation_v1.0.0_arm64-v8a.apk](file:///d:/live%20translation%20app/dist/LiveTranslation_v1.0.0_arm64-v8a.apk) vào điện thoại (qua dây cáp USB, Zalo, Google Drive...).
+1. Chép file cài đặt `LiveTranslation_v1.5.0_arm64-v8a.apk` (tải ở trang Releases trên GitHub) vào điện thoại (qua dây cáp USB, Zalo, Google Drive...).
 2. Mở file APK trên điện thoại để cài đặt. Nếu máy hỏi quyền "Cài đặt ứng dụng từ nguồn không xác định", hãy chọn **Cho phép**.
 3. **Cấp quyền Micro:** Ở lần mở đầu tiên, app sẽ hiện hộp thoại xin quyền ghi âm. Vui lòng chọn **"Khi dùng ứng dụng"** hoặc **"Luôn cho phép"**.
 
@@ -84,19 +84,40 @@ Vào tab **Cài đặt** trên điện thoại để tùy chỉnh:
 
 ---
 
-## 4. Quản lý bản ghi & Tóm tắt AI (Cả hai nền tảng)
+## 4. Quản lý bản ghi (cả hai nền tảng)
 
-1. **Lưu tự động:**
-   - Khi đang dịch, bản nháp được lưu định kỳ mỗi 30 giây để tránh mất dữ liệu nếu tắt đột ngột.
-   - Khi bấm **Dừng & lưu**, bản ghi hoàn chỉnh được lưu vào thư mục `Documents/LiveTranslation` (hoặc thư mục dữ liệu app trên Android).
-2. **Xem lại & Biên tập:**
-   - Vào tab **Bản ghi** để xem toàn bộ danh sách các buổi dịch theo ngày giờ.
-   - Bấm vào từng bản ghi để xem chi tiết hai thứ tiếng, nhãn người nói (*Tôi* / *Đối tác*).
-   - Có thể đổi tên buổi họp, xuất ra file TXT, Markdown, SRT hoặc sao chép văn bản.
-3. **Tóm tắt thông minh bằng AI:**
-   - Lấy API key miễn phí tại [Google AI Studio](https://aistudio.google.com/apikey).
-   - Dán key vào **Cài đặt → Gemini API key**.
-   - Mở bản ghi và bấm nút **"Tóm tắt bằng AI"**: Hệ thống sẽ tự động tổng hợp các ý chính, hành động cần làm (*Action Items*) và quyết định quan trọng của buổi nói chuyện.
+> Trong app có sẵn tab **Hướng dẫn** với các bước ngắn gọn cho từng tính năng dưới đây.
+
+1. **Lưu tự động:** khi đang dịch, bản nháp được lưu mỗi 30 giây. Bấm **Dừng** để lưu bản hoàn chỉnh vào `Documents/LiveTranslation` (hoặc thư mục dữ liệu app trên Android).
+2. **Gom bản ghi vào thư mục:**
+   - Trước khi ghi, bấm ô thư mục cạnh nút micro (ban đầu ghi "Chung"), chọn thư mục có sẵn hoặc "Thư mục mới…" (ví dụ *Netgear*, *Dante*). Bản ghi tự lưu vào đó và app nhớ lựa chọn cho lần sau.
+   - Có thể chuyển bản ghi sau khi ghi: tab **Bản ghi** → dấu ⋮ → "Chuyển vào thư mục…". Đổi tên, xoá thư mục đều không làm mất bản ghi.
+   - Tóm tắt, tài liệu học và file xuất luôn đi theo bản ghi khi chuyển, đổi tên hoặc xoá.
+3. **Tìm kiếm:** ô tìm ở đầu tab **Bản ghi** tìm trong mọi bản ghi và thư mục, không cần gõ dấu, không phân biệt hoa thường; nhiều từ thì bản ghi phải chứa đủ các từ.
+4. **Xuất file:** dấu ⋮ của bản ghi → Word (.docx), Markdown (.md), phụ đề (.srt).
+5. **Sao lưu và chuyển máy:** ở tab **Bản ghi** (ngoài thư mục) có nút *Mở thư mục bản ghi*, *Sao lưu (zip)* và *Khôi phục* (chỉ thêm bản ghi còn thiếu, không ghi đè).
+
+## 4b. Tóm tắt và tự học bằng AI
+
+Lấy key Gemini miễn phí tại [Google AI Studio](https://aistudio.google.com/apikey) và dán vào **Cài đặt → Gemini API key** (hoặc dùng Claude, hoặc AI chạy trên máy).
+
+1. **Tóm tắt bằng AI:** *Chi tiết đầy đủ* (biên bản dài, giữ số liệu và từng bước) hoặc *Ngắn gọn*.
+2. **Học tập ▾** (nút cạnh Tóm tắt), tạo 5 loại tài liệu lưu cạnh bản ghi:
+   - **Từ vựng chuyên ngành:** thuật ngữ, nghĩa, giải thích, ví dụ lấy từ chính bài giảng.
+   - **Bài học chi tiết:** bài giảng viết lại như giáo trình.
+   - **Thẻ ôn tập hỏi - đáp:** có nút *Xuất cho Anki* (file import được vào Anki).
+   - **Trắc nghiệm:** 10 câu có đáp án và giải thích.
+   - **Tóm tắt 1 trang:** ôn nhanh trước buổi họp hoặc kỳ thi.
+3. **Từ điển riêng theo thư mục:** trong thư mục, bấm biểu tượng kiểm tra chính tả, mỗi dòng `sai=đúng` (ví dụ `dante control=Dante Controller`). Áp dụng cho các lần ghi sau vào thư mục đó, cộng với từ điển chung.
+4. **Tóm tắt cả thư mục:** trong thư mục, bấm biểu tượng quyển sách để gộp mọi buổi thành một tài liệu ôn tập (lưu thành `_Tong_hop.summary.md`).
+
+Gemini hoặc Claude cho kết quả tốt nhất; AI chạy trên máy dùng được nhưng yếu hơn, nhất là với trắc nghiệm và bài học chi tiết.
+
+## 4c. Cài đặt thông minh và cập nhật
+
+- **Cấu hình máy này** (Cài đặt): app đọc RAM, CPU, card đồ họa, ổ đĩa, đề xuất mô hình nhận diện phù hợp; nút *Áp dụng đề xuất* chọn giúp. Nút *Sao chép thông tin máy* tạo đoạn chữ để gửi cho người hỗ trợ (không chứa API key hay nội dung bản ghi).
+- **Quét lại mô hình:** sau khi chép mô hình offline vào thư mục `models` (hoặc thư mục `offline_models` ở gốc một ổ đĩa bất kỳ), bấm nút này để app nhận ngay, không cần mở lại.
+- **Cập nhật ứng dụng:** app tự kiểm tra bản mới khi mở (tối đa 12 giờ một lần) và báo nếu có. Vào **Cài đặt → Cập nhật ứng dụng → Kiểm tra cập nhật**. Windows: *Tải và cài đặt* rồi app tự đóng để cài. Android: nút mở trang tải APK. App kiểm tra mã SHA-256 của file tải về nếu bản phát hành có đính kèm file `.sha256`.
 
 ---
 

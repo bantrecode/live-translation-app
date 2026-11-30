@@ -44,6 +44,7 @@ class _LivePageState extends State<LivePage> {
   @override
   void initState() {
     super.initState();
+    _loadFolders();
     e.addListener(_onEngine);
     e.draftText.addListener(_onEngine);
     e.draftTranslation.addListener(_onEngine);
@@ -483,6 +484,10 @@ class _LivePageState extends State<LivePage> {
           Text(_clock, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, fontFeatures: [FontFeature.tabularFigures()])),
           const SizedBox(width: 16),
         ],
+        if (!running && !loading) ...[
+          _folderPicker(),
+          const SizedBox(width: 10),
+        ],
         Expanded(
           child: Text(status, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.textDim, fontSize: 12.5, height: 1.3)),
         ),
@@ -503,6 +508,80 @@ class _LivePageState extends State<LivePage> {
         ],
         _RecordButton(running: running, loading: loading, onTap: _toggle, errorColor: cs.error),
       ]),
+    );
+  }
+
+  /// "Lưu vào: Netgear" chip: choose the folder before recording so the recording lands there by itself.
+  Widget _folderPicker() {
+    final cs = Theme.of(context).colorScheme;
+    final current = widget.settings.recordFolder;
+    return PopupMenuButton<String>(
+      tooltip: 'Chọn thư mục lưu bản ghi',
+      onOpened: _loadFolders,
+      onSelected: (v) async {
+        var name = v;
+        if (v == '@@new') {
+          name = safeFolderName(await _askFolderName() ?? '');
+          if (name.isEmpty) return;
+        }
+        await widget.settings.set('recordFolder', name == '@@root' ? '' : name);
+        if (mounted) setState(() {});
+      },
+      itemBuilder: (_) {
+        return [
+          PopupMenuItem(value: '@@root', child: Text('Danh sách chung', style: TextStyle(fontWeight: current.isEmpty ? FontWeight.w800 : FontWeight.w400))),
+          for (final n in _knownFolders)
+            PopupMenuItem(value: n, child: Row(children: [
+              const Icon(Icons.folder_outlined, size: 18),
+              const SizedBox(width: 8),
+              Text(n, style: TextStyle(fontWeight: n == current ? FontWeight.w800 : FontWeight.w400)),
+            ])),
+          const PopupMenuDivider(),
+          const PopupMenuItem(value: '@@new', child: Row(children: [Icon(Icons.create_new_folder_outlined, size: 18), SizedBox(width: 8), Text('Thư mục mới…')])),
+        ];
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(border: Border.all(color: cs.outlineVariant), borderRadius: BorderRadius.circular(20)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.folder_outlined, size: 16),
+          const SizedBox(width: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 110),
+            child: Text(current.isEmpty ? 'Chung' : current, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
+          ),
+          const Icon(Icons.arrow_drop_down, size: 18),
+        ]),
+      ),
+    );
+  }
+
+  var _knownFolders = <String>[];
+
+  Future<void> _loadFolders() async {
+    final root = await recordsDir();
+    final names = root.listSync().whereType<Directory>().map((d) => d.uri.pathSegments.where((x) => x.isNotEmpty).last).toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    if (mounted) setState(() => _knownFolders = names);
+  }
+
+  Future<String?> _askFolderName() {
+    final ctrl = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Thư mục mới'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Ví dụ: Netgear, Dante, Khách hàng ABC'),
+          onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Huỷ')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Tạo')),
+        ],
+      ),
     );
   }
 

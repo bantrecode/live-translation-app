@@ -8,10 +8,10 @@ Dịch trực tiếp Anh ⇄ Việt cho Windows và Android: nghe âm thanh Zoom
 
 | Thiết bị | File | Ghi chú |
 |---|---|---|
-| Windows 10/11 (khuyên dùng) | `LiveTranslation_Setup_v1.4.0.exe` | Bộ cài, bấm đúp để cài |
-| Windows (không cần cài) | `LiveTranslation_v1.4.0_Portable.zip` | Giải nén rồi mở `live_translation.exe` |
-| Android (điện thoại đời mới) | `LiveTranslation_v1.4.0_arm64-v8a.apk` | Đa số máy từ 2017 trở lại |
-| Android (máy cũ) | `LiveTranslation_v1.4.0_armeabi-v7a.apk` | |
+| Windows 10/11 (khuyên dùng) | `LiveTranslation_Setup_v1.5.0.exe` | Bộ cài, bấm đúp để cài |
+| Windows (không cần cài) | `LiveTranslation_v1.5.0_Portable.zip` | Giải nén rồi mở `live_translation.exe` |
+| Android (điện thoại đời mới) | `LiveTranslation_v1.5.0_arm64-v8a.apk` | Đa số máy từ 2017 trở lại |
+| Android (máy cũ) | `LiveTranslation_v1.5.0_armeabi-v7a.apk` | |
 
 Lần chạy đầu cần có mạng để app tải các mô hình nhận diện còn thiếu (vài chục đến vài trăm MB, chỉ một lần).
 
@@ -25,6 +25,9 @@ Lần chạy đầu cần có mạng để app tải các mô hình nhận diệ
 - Tách 2–4 người nói bằng giọng, đổi tên được, lưu vào bản ghi.
 - Bản ghi gom theo thư mục (ví dụ theo khách hàng), xuất Markdown / SRT / Word.
 - Biên bản AI chi tiết (Gemini / Claude / AI trên máy), chạy offline được.
+- Tự học: từ vựng chuyên ngành, bài học chi tiết, thẻ ôn tập (xuất Anki), trắc nghiệm, tóm tắt 1 trang; từ điển riêng và tóm tắt cho cả thư mục.
+- Chọn thư mục ngay khi ghi, tìm kiếm trong mọi bản ghi, sao lưu/khôi phục.
+- Đọc cấu hình máy và đề xuất mô hình phù hợp; cập nhật bản mới ngay trong app; tab Hướng dẫn có sẵn.
 
 ---
 

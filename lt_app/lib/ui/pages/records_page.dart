@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/ai/ai_router.dart';
+import '../../core/ai/study.dart';
 import '../../core/engine/engine.dart';
 import '../../core/data/export.dart';
+import '../../core/data/library.dart';
 import '../../core/data/services.dart';
 import '../theme/theme.dart';
 import '../widgets/markdown_view.dart';
@@ -28,7 +30,11 @@ class _RecordsPageState extends State<RecordsPage> {
   File? _selected;
   var _transcript = '';
   var _summary = '';
+  final _study = <StudyKind, String>{}; // study material of the open record
+  StudyKind? _studyBusy; // kind being generated right now
   var _busy = false;
+  final _search = TextEditingController();
+  var _hits = <SearchHit>[];
 
   @override
   void initState() {
@@ -36,7 +42,157 @@ class _RecordsPageState extends State<RecordsPage> {
     _reload(select: widget.engine.lastSavedPath);
   }
 
-  static const _extras = ['.summary.md', '.docx', '.md', '.srt'];
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _runSearch(String q) {
+    final root = _root;
+    setState(() => _hits = root == null ? [] : searchRecords(root, q));
+  }
+
+  /// Opens a search result: jumps into its folder and selects the record.
+  Future<void> _openHit(SearchHit h) async {
+    _search.clear();
+    _hits = [];
+    _dir = h.file.parent;
+    await _reload(select: h.file.path);
+  }
+
+  Future<void> _backup() async {
+    final root = _root;
+    if (root == null) return;
+    final t = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final out = File('${root.parent.path}/LiveTranslation_backup_${t.year}${two(t.month)}${two(t.day)}_${two(t.hour)}${two(t.minute)}.zip');
+    final n = await backupRecords(root, out);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      duration: const Duration(seconds: 10),
+      content: Text('Đã sao lưu $n file: ${out.path}'),
+      action: SnackBarAction(label: 'Mở thư mục', onPressed: () => _openFolder(out)),
+    ));
+  }
+
+  Future<void> _restore() async {
+    final root = _root;
+    if (root == null) return;
+    final ctrl = TextEditingController();
+    final path = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Khôi phục từ file sao lưu'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Chép file .zip sao lưu vào máy này, rồi dán đường dẫn đầy đủ của nó vào đây. Bản ghi nào đã có sẽ được giữ nguyên, chỉ thêm bản còn thiếu.',
+              style: TextStyle(fontSize: 13)),
+          const SizedBox(height: 10),
+          TextField(controller: ctrl, autofocus: true, decoration: const InputDecoration(hintText: r'C:\Users\...\LiveTranslation_backup_20260101_1000.zip')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Huỷ')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim().replaceAll('"', '')), child: const Text('Khôi phục')),
+        ],
+      ),
+    );
+    if (path == null || path.isEmpty) return;
+    String msg;
+    try {
+      final f = File(path);
+      msg = f.existsSync() ? 'Đã khôi phục ${await restoreRecords(f, root)} file.' : 'Không thấy file: $path';
+    } catch (e) {
+      msg = 'File sao lưu không đọc được: $e';
+    }
+    await _reload();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  /// Edit the spellings that apply only to recordings made in this folder.
+  Future<void> _editFolderGlossary(Directory d) async {
+    final ctrl = TextEditingController(text: readFolderGlossary(_root!, _name(d)));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Từ điển của "${_name(d)}"'),
+        content: SizedBox(
+          width: 460,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Mỗi dòng một từ, dạng  sai=đúng  (ví dụ  dante control=Dante Controller). Chỉ áp dụng khi ghi âm vào thư mục này, cộng thêm từ điển chung trong Cài đặt.',
+                style: TextStyle(fontSize: 13)),
+            const SizedBox(height: 10),
+            TextField(controller: ctrl, autofocus: true, minLines: 6, maxLines: 12, decoration: const InputDecoration(border: OutlineInputBorder())),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Huỷ')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Lưu')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final f = folderGlossaryFile(_root!, _name(d));
+    if (ctrl.text.trim().isEmpty) {
+      if (f.existsSync()) f.deleteSync();
+    } else {
+      f.writeAsStringSync(ctrl.text);
+    }
+  }
+
+  /// One document for the whole folder: every session merged, summarised once, saved as `_Tong_hop.summary.md`.
+  Future<void> _summarizeFolder(Directory d) async {
+    final merged = mergeFolder(d);
+    if (merged.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Thư mục chưa có bản ghi nào để tóm tắt.')));
+      return;
+    }
+    final out = File('${d.path}/_Tong_hop.summary.md');
+    setState(() => _busy = true);
+    try {
+      final r = await summarizeRouted(widget.settings, widget.engine.localAi, merged,
+          online: widget.engine.network.online.value, full: widget.settings.summaryDetail == summaryFull);
+      final text = '# Tổng hợp thư mục ${_name(d)}\n\n${r.value}\n\n— Tóm tắt bởi: ${r.by}';
+      await out.writeAsString(text);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Tổng hợp: ${_name(d)}'),
+          content: SizedBox(width: 640, child: SingleChildScrollView(child: MarkdownView(text))),
+          actions: [
+            TextButton(onPressed: () => Clipboard.setData(ClipboardData(text: text)), child: const Text('Sao chép')),
+            TextButton(onPressed: () => _openFolder(out), child: const Text('Mở thư mục')),
+            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Đóng')),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _openRoot() {
+    if (_root != null) _openFolder(File('${_root!.path}/x'));
+  }
+
+  // Files kept next to a record. Summary and study files are named after the full file name (`x.txt.summary.md`),
+  // exports after the name without `.txt` (`x.docx`). Moving, renaming and deleting must treat both kinds.
+  static final _fullNameExtras = ['.summary.md', for (final k in StudyKind.values) k.fileSuffix, '.cards.tsv'];
+  static const _baseNameExtras = ['.docx', '.md', '.srt'];
+
+  /// Every existing side file of [f] with the path it should have once the record is at [newPath].
+  List<(File, String)> _sideFiles(File f, String newPath) {
+    final oldBase = f.path.substring(0, f.path.length - 4);
+    final newBase = newPath.substring(0, newPath.length - 4);
+    return [
+      for (final e in _fullNameExtras)
+        if (File('${f.path}$e').existsSync()) (File('${f.path}$e'), '$newPath$e'),
+      for (final e in _baseNameExtras)
+        if (File('$oldBase$e').existsSync()) (File('$oldBase$e'), '$newBase$e'),
+    ];
+  }
 
   static String _name(FileSystemEntity e) => e.uri.pathSegments.where((x) => x.isNotEmpty).last;
 
@@ -134,7 +290,12 @@ class _RecordsPageState extends State<RecordsPage> {
     );
     if (ok != true || _root == null) return;
     for (final f in d.listSync().whereType<File>()) {
-      _moveFile(f, _root!);
+      // the folder's own glossary and merged summary belong to the folder, they are not records to keep
+      if (_name(f) == 'terms.glossary' || _name(f) == '_Tong_hop.summary.md') {
+        f.deleteSync();
+      } else {
+        _moveFile(f, _root!);
+      }
     }
     if (d.listSync().isEmpty) d.deleteSync();
     if (_dir?.path == d.path) _dir = _root;
@@ -157,12 +318,12 @@ class _RecordsPageState extends State<RecordsPage> {
   /// Moves a record with its summary and exports into [target] (a folder, or the root).
   Future<void> _moveRecord(File f, Directory target) async {
     if (f.parent.path == target.path) return;
-    final base = f.path.substring(0, f.path.length - 4);
+    final side = _sideFiles(f, '${target.path}/${_name(f)}');
     final newPath = _moveFile(f, target);
-    final newBase = newPath.substring(0, newPath.length - 4);
-    for (final ext in _extras) {
-      final extra = File('$base$ext');
-      if (extra.existsSync()) extra.renameSync('$newBase$ext');
+    // _moveFile may have renamed the record because the name was taken: recompute the targets from the real path
+    final moved = _sideFiles(f, newPath);
+    for (final (from, to) in moved.isEmpty ? side : moved) {
+      from.renameSync(to);
     }
     if (mounted) {
       final label = target.path == _root?.path ? 'danh sách chung' : 'thư mục "${_name(target)}"';
@@ -214,11 +375,18 @@ class _RecordsPageState extends State<RecordsPage> {
     final t = await f.readAsString();
     final sf = _summaryFile(f);
     final s = sf.existsSync() ? await sf.readAsString() : '';
+    final study = <StudyKind, String>{
+      for (final k in StudyKind.values)
+        if (File('${f.path}${k.fileSuffix}').existsSync()) k: await File('${f.path}${k.fileSuffix}').readAsString(),
+    };
     if (!mounted) return;
     setState(() {
       _selected = f;
       _transcript = t;
       _summary = s;
+      _study
+        ..clear()
+        ..addAll(study);
     });
   }
 
@@ -236,6 +404,38 @@ class _RecordsPageState extends State<RecordsPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _makeStudy(StudyKind kind) async {
+    final f = _selected!;
+    setState(() => _studyBusy = kind);
+    try {
+      final r = await generateStudy(widget.settings, widget.engine.localAi, _transcript, kind, online: widget.engine.network.online.value);
+      final text = '${r.value.trim()}\n\n— Tạo bởi: ${r.by}';
+      await File('${f.path}${kind.fileSuffix}').writeAsString(text);
+      if (mounted && _selected?.path == f.path) setState(() => _study[kind] = text);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _studyBusy = null);
+    }
+  }
+
+  /// Saves the flashcards as a tab-separated file Anki can import (File > Import).
+  Future<void> _exportAnki() async {
+    final f = _selected!;
+    final cards = parseFlashcards(_study[StudyKind.cards] ?? '');
+    if (cards.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Chưa đọc được thẻ nào. Hãy tạo lại thẻ ôn tập.')));
+      return;
+    }
+    final out = File('${f.path}.cards.tsv');
+    await out.writeAsString(toAnkiTsv(cards));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Đã xuất ${cards.length} thẻ cho Anki: ${out.path}'),
+      action: SnackBarAction(label: 'Mở thư mục', onPressed: () => _openFolder(out)),
+    ));
   }
 
   /// Writes `<record>.docx`, `<record>.md` or `<record>.srt` next to the transcript.
@@ -328,23 +528,11 @@ class _RecordsPageState extends State<RecordsPage> {
     }
 
     try {
-      // 1. Rename the main .txt file
+      // the record first, then everything that belongs to it (summary, study material, exports)
+      final side = _sideFiles(f, newTxt.path);
       f.renameSync(newTxt.path);
-
-      // 2. Rename associated .summary.md
-      final oldSummary = _summaryFile(f);
-      if (oldSummary.existsSync()) {
-        oldSummary.renameSync(_summaryFile(newTxt).path);
-      }
-
-      // 3. Rename associated .docx, .md, .srt if they exist
-      final oldBase = f.path.substring(0, f.path.length - 4);
-      final newBase = newTxt.path.substring(0, newTxt.path.length - 4);
-      for (final ext in ['.docx', '.md', '.srt']) {
-        final oldF = File('$oldBase$ext');
-        if (oldF.existsSync()) {
-          oldF.renameSync('$newBase$ext');
-        }
+      for (final (from, to) in side) {
+        from.renameSync(to);
       }
 
       if (mounted) {
@@ -389,11 +577,10 @@ class _RecordsPageState extends State<RecordsPage> {
       ),
     );
     if (ok != true) return;
+    final side = _sideFiles(f, f.path);
     f.deleteSync();
-    final base = f.path.substring(0, f.path.length - 4);
-    for (final ext in ['.summary.md', '.docx', '.md', '.srt']) {
-      final extra = File('$base$ext');
-      if (extra.existsSync()) extra.deleteSync();
+    for (final (from, _) in side) {
+      from.deleteSync();
     }
     _selected = null;
     await _reload();
@@ -435,6 +622,33 @@ class _RecordsPageState extends State<RecordsPage> {
       final list = ListView(
         padding: const EdgeInsets.all(12),
         children: [
+          TextField(
+            controller: _search,
+            onChanged: _runSearch,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: 'Tìm trong mọi bản ghi (ví dụ: VLAN, Dante Controller)',
+              isDense: true,
+              suffixIcon: _search.text.isEmpty
+                  ? null
+                  : IconButton(icon: const Icon(Icons.close), onPressed: () { _search.clear(); _runSearch(''); }),
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (_search.text.trim().isNotEmpty) ...[
+            if (_hits.isEmpty)
+              Padding(padding: const EdgeInsets.all(24), child: Text('Không thấy "${_search.text.trim()}" trong bản ghi nào.', style: TextStyle(color: cs.outline))),
+            for (final h in _hits)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.search),
+                  title: Text(_title(h.file), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: Text('${h.folder.isEmpty ? 'Chung' : h.folder} · ${h.count} dòng khớp\n${h.snippet}', maxLines: 3, overflow: TextOverflow.ellipsis),
+                  isThreeLine: true,
+                  onTap: () => _openHit(h),
+                ),
+              ),
+          ] else ...[
           _folderBar(context),
           if (_inFolder && _files.isEmpty)
             Padding(
@@ -516,6 +730,7 @@ class _RecordsPageState extends State<RecordsPage> {
                 onTap: () => _open(f),
               ),
             ),
+          ],
         ],
       );
       final isMobile = c.maxWidth < 800;
@@ -544,6 +759,14 @@ class _RecordsPageState extends State<RecordsPage> {
           const Icon(Icons.folder_open, size: 20, color: brandA),
           const SizedBox(width: 8),
           Expanded(child: Text(_name(_dir!), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16), overflow: TextOverflow.ellipsis)),
+          IconButton(tooltip: 'Từ điển riêng của thư mục', icon: const Icon(Icons.spellcheck), onPressed: () => _editFolderGlossary(_dir!)),
+          IconButton(
+            tooltip: 'Tóm tắt cả thư mục thành một tài liệu',
+            icon: _busy
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.auto_stories_outlined),
+            onPressed: _busy ? null : () => _summarizeFolder(_dir!),
+          ),
         ]),
       );
     }
@@ -551,12 +774,17 @@ class _RecordsPageState extends State<RecordsPage> {
       padding: const EdgeInsets.only(bottom: 8),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: OutlinedButton.icon(
-          onPressed: _createFolder,
-          icon: const Icon(Icons.create_new_folder_outlined, size: 18),
-          label: const Text('Thư mục mới'),
-          style: OutlinedButton.styleFrom(foregroundColor: cs.primary),
-        ),
+        child: Wrap(spacing: 8, runSpacing: 6, children: [
+          OutlinedButton.icon(
+            onPressed: _createFolder,
+            icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+            label: const Text('Thư mục mới'),
+            style: OutlinedButton.styleFrom(foregroundColor: cs.primary),
+          ),
+          OutlinedButton.icon(onPressed: _openRoot, icon: const Icon(Icons.folder_open, size: 18), label: const Text('Mở thư mục bản ghi')),
+          OutlinedButton.icon(onPressed: _backup, icon: const Icon(Icons.archive_outlined, size: 18), label: const Text('Sao lưu (zip)')),
+          OutlinedButton.icon(onPressed: _restore, icon: const Icon(Icons.unarchive_outlined, size: 18), label: const Text('Khôi phục')),
+        ]),
       ),
     );
   }
@@ -670,6 +898,27 @@ class _RecordsPageState extends State<RecordsPage> {
                   : const Icon(Icons.auto_awesome),
               label: Text(_busy ? 'Đang lập biên bản…' : (_summary.isEmpty ? 'Tóm tắt bằng AI' : 'Tóm tắt lại')),
             ),
+            PopupMenuButton<StudyKind>(
+              tooltip: 'Tạo tài liệu để tự học từ bản ghi này',
+              enabled: _studyBusy == null,
+              onSelected: _makeStudy,
+              itemBuilder: (_) => [
+                for (final k in StudyKind.values)
+                  PopupMenuItem(
+                    value: k,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(_study.containsKey(k) ? '${k.title} (tạo lại)' : k.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      Text(k.hint, style: TextStyle(fontSize: 11.5, color: Theme.of(context).colorScheme.outline)),
+                    ]),
+                  ),
+              ],
+              child: Chip(
+                avatar: _studyBusy != null
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.school_outlined, size: 18),
+                label: Text(_studyBusy != null ? 'Đang tạo: ${_studyBusy!.title}…' : 'Học tập ▾'),
+              ),
+            ),
             ChoiceChip(
               label: const Text('Chi tiết đầy đủ'),
               selected: widget.settings.summaryDetail == summaryFull,
@@ -705,6 +954,29 @@ class _RecordsPageState extends State<RecordsPage> {
                   ]),
                 ),
               ),
+            for (final k in StudyKind.values)
+              if (_study.containsKey(k))
+                Card(
+                  child: ExpansionTile(
+                    leading: const Icon(Icons.school_outlined),
+                    title: Text(k.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    children: [
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Wrap(spacing: 4, children: [
+                          if (k == StudyKind.cards)
+                            TextButton.icon(onPressed: _exportAnki, icon: const Icon(Icons.upload_file, size: 18), label: const Text('Xuất cho Anki')),
+                          TextButton.icon(
+                              onPressed: () => Clipboard.setData(ClipboardData(text: _study[k]!)),
+                              icon: const Icon(Icons.copy, size: 18),
+                              label: const Text('Sao chép')),
+                        ]),
+                      ),
+                      MarkdownView(_study[k]!),
+                    ],
+                  ),
+                ),
             const SizedBox(height: 12),
             Text('Bản ghi', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 6),

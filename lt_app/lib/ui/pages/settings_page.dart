@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../core/system/path_helper.dart';
@@ -11,6 +14,8 @@ import '../../core/ai/local_ai.dart';
 import '../../core/audio/segmenter.dart' show levelMeter;
 import '../../core/data/services.dart';
 import '../theme/subtitle_style.dart';
+import '../widgets/update_card.dart';
+import '../../core/system/hardware.dart';
 
 const _englishModels = [
   ('base.en', 'Nhanh', 'Tiếng Anh rõ, máy yếu · tải ~210 MB'),
@@ -52,6 +57,12 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _testingCustomLlm = false;
 
   Settings get s => widget.settings;
+
+  // measured once when the page opens; the model folder tells us which disk to report
+  late final Future<(HardwareInfo, Recommendation)> _hardware = () async {
+    final h = await HardwareInfo.detect(modelDir: await primaryModelDir().catchError((_) => ''));
+    return (h, recommend(h, mobile: !Platform.isWindows));
+  }();
 
   late var _devices = _loadDevices();
 
@@ -314,12 +325,11 @@ class _SettingsPageState extends State<SettingsPage> {
                         label: const Text('Link tải mô hình & Setup'),
                         onPressed: () => _showModelLinksDialog(context),
                       ),
-                      if (_hasLocalOfflineModels)
-                        FilledButton.icon(
-                          icon: const Icon(Icons.sync, size: 16),
-                          label: const Text('Đồng bộ từ offline_models (Ổ D:)'),
-                          onPressed: _syncFromLocalDrive,
-                        ),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.sync, size: 16),
+                        label: const Text('Quét lại mô hình'),
+                        onPressed: _rescanModels,
+                      ),
                     ],
                   ),
                 ],
@@ -412,53 +422,105 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
           const SizedBox(height: 10),
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            leading: const Icon(Icons.memory_outlined),
-            title: const Text('Đo tải RAM thực tế & Đề xuất cấu hình theo máy', style: TextStyle(fontWeight: FontWeight.w600)),
-            children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('1. Mức chiếm RAM đo được khi chạy đồng thời:', style: TextStyle(fontWeight: FontWeight.bold)),
-                  SizedBox(height: 4),
-                  Text('• Whisper STT: ~230MB (base.en) | ~650MB (small) | ~1.1GB (distil-large)'),
-                  Text('• envit5 Translator (CTranslate2 int8): ~400MB'),
-                  Text('• Qwen2.5 LLM: ~1.2GB (1.5B) | ~2.4GB (3B) | ~4.8GB (7B)'),
-                  Text('• Ứng dụng Flutter: ~150MB'),
-                  Text('➔ Tổng RAM khi chạy đồng thời Whisper small + Qwen-3B + envit5 = ~3.6GB RAM.', style: TextStyle(fontStyle: FontStyle.italic)),
-                  SizedBox(height: 12),
-                  Text('2. Đề xuất mô hình tối ưu theo RAM máy tính:', style: TextStyle(fontWeight: FontWeight.bold)),
-                  SizedBox(height: 4),
-                  Text('🟢 Laptop 8GB RAM (Tiết kiệm):'),
-                  Text('   - Nhận diện: base.en (Nhanh) | LLM: Qwen2.5-1.5B hoặc 3B Q4_K_M.'),
-                  Text('   - Tải RAM: ~2.5GB (Rất nhẹ, máy không bị giật lag khi mở thêm Zoom/Chrome).'),
-                  SizedBox(height: 6),
-                  Text('🟡 Laptop 16GB RAM (Tiêu chuẩn / Khuyên dùng):'),
-                  Text('   - Nhận diện: small.en hoặc small | LLM: Qwen2.5-3B hoặc Qwen2.5-7B qua Ollama.'),
-                  Text('   - Tải RAM: ~4.0GB - 4.5GB. Chất lượng tiếng Việt của Qwen2.5-7B xuất sắc vượt bậc.'),
-                  SizedBox(height: 6),
-                  Text('🟣 Máy 32GB RAM / Có GPU NVIDIA (Hiệu năng cao):'),
-                  Text('   - Nhận diện: distil-large-v3.5 | LLM: Qwen2.5-7B hoặc 14B chạy trên Ollama GPU.'),
-                  Text('   - Tóm tắt và dịch thuật siêu tốc, câu văn tự nhiên chuẩn xác nhất.'),
-                ]),
-              ),
-            ],
-          ),
+          const SizedBox(height: 4),
+          _hardwareTile(cs),
         ]);
   }
 
-  bool get _hasLocalOfflineModels {
-    try {
-      return Directory('D:/live translation app/offline_models').existsSync();
-    } catch (_) {
-      return false;
-    }
+  Widget _hardwareTile(ColorScheme cs) {
+    String gb(double? v) => v == null ? 'không đọc được' : '${v.toStringAsFixed(1)} GB';
+    Widget row(IconData i, String k, String v) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(i, size: 18, color: cs.outline),
+            const SizedBox(width: 8),
+            SizedBox(width: 90, child: Text(k, style: TextStyle(color: cs.outline))),
+            Expanded(child: Text(v)),
+          ]),
+        );
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: cs.surfaceContainerHighest.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(10)),
+      child: FutureBuilder<(HardwareInfo, Recommendation)>(
+        future: _hardware,
+        builder: (_, snap) {
+          if (!snap.hasData) {
+            return const Row(children: [
+              SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+              SizedBox(width: 10),
+              Text('Đang kiểm tra cấu hình máy...'),
+            ]);
+          }
+          final (h, r) = snap.data!;
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Cấu hình máy này', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            if (h.os.isNotEmpty) row(Icons.computer, 'Hệ điều hành', h.os),
+            row(Icons.memory, 'RAM', '${gb(h.totalRamGb)} (đang trống ${gb(h.freeRamGb)})'),
+            if (h.cpuName.isNotEmpty || h.cores > 0) row(Icons.developer_board, 'CPU', '${h.cpuName.isEmpty ? 'Bộ xử lý' : h.cpuName} · ${h.cores} luồng'),
+            if (h.gpus.isNotEmpty) row(Icons.videogame_asset_outlined, 'Card đồ họa', h.gpus.join(', ')),
+            if (h.freeDiskGb != null) row(Icons.storage, 'Ổ chứa mô hình', 'còn trống ${gb(h.freeDiskGb)}'),
+            const Divider(height: 22),
+            Text('Đề xuất: ${r.tier}', style: TextStyle(fontWeight: FontWeight.bold, color: cs.primary)),
+            const SizedBox(height: 4),
+            if (r.whisper.isNotEmpty) Text('• Nhận diện giọng nói: ${r.whisper}'),
+            if (r.llm.isNotEmpty) Text('• Tóm tắt / tinh chỉnh: ${r.llm}'),
+            for (final n in r.notes) Text('• $n', style: const TextStyle(color: Colors.orange)),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              if (r.whisper.isNotEmpty)
+              Builder(builder: (_) {
+                final applied = (Platform.isWindows ? _model : _viModel) == r.whisper;
+                return FilledButton.icon(
+                  icon: Icon(applied ? Icons.check : Icons.auto_fix_high, size: 16),
+                  label: Text(applied ? 'Đã áp dụng đề xuất' : 'Áp dụng đề xuất'),
+                  onPressed: applied ? null : () => _applyRecommendation(r),
+                );
+              }),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.copy, size: 16),
+                label: const Text('Sao chép thông tin máy'),
+                onPressed: () => _copyDebugInfo(h),
+              ),
+            ]),
+          ]);
+        },
+      ),
+    );
+  }
+
+  /// Switches the speech model to the recommended one (downloaded on the next recording if missing).
+  void _applyRecommendation(Recommendation r) {
+    s.set(Platform.isWindows ? 'englishModel' : 'vietnameseModel', r.whisper);
+    setState(() {
+      if (Platform.isWindows) {
+        _model = r.whisper;
+      } else {
+        _viModel = r.whisper;
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Đã chọn mô hình nhận diện ${r.whisper}. Mô hình sẽ được tải ở lần ghi âm kế tiếp nếu chưa có.')));
+  }
+
+  /// One block of text a user can paste to whoever helps them: version, device, models found.
+  Future<void> _copyDebugInfo(HardwareInfo h) async {
+    final ai = widget.engine.localAi;
+    final v = (await PackageInfo.fromPlatform()).version;
+    final text = [
+      'Live Translation $v',
+      'Hệ điều hành: ${h.os}',
+      'RAM: ${h.totalRamGb?.toStringAsFixed(1)} GB (trống ${h.freeRamGb?.toStringAsFixed(1)} GB)',
+      'CPU: ${h.cpuName} (${h.cores} luồng)',
+      'GPU: ${h.gpus.join(', ')}',
+      'Mô hình nhận diện: ${Platform.isWindows ? s.englishModel : s.vietnameseModel}',
+      'Bộ dịch offline: ${ai.translator.available ? 'có' : 'chưa có'} · AI tóm tắt: ${ai.llm.available ? ai.llm.modelName : 'chưa có'}',
+      'Chế độ offline: ${s.offlineMode ? 'bật' : 'tắt'} · Có mạng: ${widget.engine.network.online.value}',
+      'Thư mục models: ${await primaryModelDir().catchError((_) => '?')}',
+    ].join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Đã sao chép thông tin máy. Dán vào tin nhắn để gửi cho người hỗ trợ.')));
   }
 
   Future<void> _openModelsFolder() async {
@@ -478,14 +540,19 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _syncFromLocalDrive() async {
+  /// Looks again in every models folder and reports what was found, so a user who just copied models in
+  /// (from a USB stick, another drive...) sees the result without restarting the app.
+  Future<void> _rescanModels() async {
     final scaffold = ScaffoldMessenger.of(context);
-    scaffold.showSnackBar(const SnackBar(content: Text('Đang làm mới cấu hình mô hình từ ổ đĩa...')));
     await widget.engine.init();
-    if (mounted) {
-      setState(() {});
-      scaffold.showSnackBar(const SnackBar(content: Text('Đã cập nhật mô hình offline thành công!')));
-    }
+    if (!mounted) return;
+    final ai = widget.engine.localAi;
+    setState(() {});
+    final found = [if (ai.translator.available) 'bộ dịch envit5', if (ai.llm.available) 'AI tóm tắt'];
+    scaffold.showSnackBar(SnackBar(
+        content: Text(found.isEmpty
+            ? 'Chưa thấy mô hình nào. Chép mô hình vào thư mục models (bấm "Mở thư mục models") rồi quét lại.'
+            : 'Đã tìm thấy: ${found.join(', ')}.')));
   }
 
   void _showModelLinksDialog(BuildContext context) {
@@ -864,6 +931,7 @@ class _SettingsPageState extends State<SettingsPage> {
         child: ListView(padding: const EdgeInsets.all(20), children: [
           Text('Cài đặt', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 16),
+          const UpdateCard(),
           if (Platform.isWindows) ...[
             _section('Nhận diện tiếng Anh (Whisper)', 'Chạy trên máy, miễn phí. Mô hình được tải về ở lần ghi âm kế tiếp sau khi đổi.', [
               for (final m in _englishModels)

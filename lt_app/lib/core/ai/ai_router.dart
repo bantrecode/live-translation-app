@@ -181,3 +181,7 @@ Future<Map<int, RefineResult>> refineLocal(LocalLlm llm, List<RefineItem> items)
   }
   return out;
 }
+
+/// Public entry to the Claude text call, for other AI features (study material).
+Future<String> claudeText(String key, String text, {required String system, int maxTokens = 4096}) =>
+    _claude(key, text, system: system, maxTokens: maxTokens);
