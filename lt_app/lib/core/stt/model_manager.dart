@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
@@ -271,25 +271,11 @@ class ModelManager {
       } catch (_) {}
     }
 
-    // Pure Dart extraction using `archive` package:
-    // Fully cross-platform, works natively on Android, iOS, Windows, Linux, macOS
+    // Pure Dart extraction, streamed through a temporary .tar on disk. Reading the whole archive (and its
+    // decompressed copy) into memory ran out of memory on phones for the 600 MB Whisper model.
     final archivePath = archiveFile.path;
     final destPath = destDir.path;
-    await Isolate.run(() {
-      final bytes = File(archivePath).readAsBytesSync();
-      final tarBytes = BZip2Decoder().decodeBytes(bytes);
-      final tarArchive = TarDecoder().decodeBytes(tarBytes);
-      for (final file in tarArchive) {
-        final outPath = '$destPath/${file.name}';
-        if (file.isFile) {
-          final outFile = File(outPath);
-          outFile.parent.createSync(recursive: true);
-          outFile.writeAsBytesSync(file.content as List<int>);
-        } else {
-          Directory(outPath).createSync(recursive: true);
-        }
-      }
-    });
+    await Isolate.run(() => extractFileToDisk(archivePath, destPath));
   }
 
   static Future<ModelPaths> ensure(String name, void Function(String status, [double? progress]) onStatus) async {
