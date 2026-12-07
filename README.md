@@ -16,7 +16,7 @@ Dịch trực tiếp Anh ⇄ Việt cho Windows và Android: nghe âm thanh Zoom
 
 Lần chạy đầu cần có mạng để app tải các mô hình nhận diện còn thiếu (vài chục đến vài trăm MB, chỉ một lần).
 
-**Tải chậm?** Hãy dùng bản Lite (16 MB). Bản đầy đủ 294 MB chỉ cần khi bạn muốn dịch offline hoàn toàn. Bản Lite vẫn tải thêm mô hình trong Cài đặt khi cần.
+**Tải chậm?** Hãy dùng bản Lite (16 MB). Bản đầy đủ 294 MB chỉ cần khi bạn muốn dịch offline hoàn toàn. Bản Lite có nút **Cài đặt → AI chạy trên máy → Tải bộ dịch offline** (~280 MB, một lần) để dịch không cần mạng; hoặc tải thẳng [LiveTranslation_Translator_Pack.zip](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_Translator_Pack.zip) và giải nén vào thư mục `models/`.
 
 **Windows báo "không xác định nhà phát hành"?** Bộ cài được ký bằng chứng chỉ tự tạo. Bấm *More info → Run anyway*, hoặc cài trước file `LiveTranslation_Certificate.cer` (có trong Releases).
 

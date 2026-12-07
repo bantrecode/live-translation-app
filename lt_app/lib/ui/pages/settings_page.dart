@@ -6,6 +6,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/system/path_helper.dart';
+import '../../core/stt/model_manager.dart';
 
 import '../../core/audio/audio_capture.dart';
 import '../../core/engine/engine.dart';
@@ -69,6 +70,9 @@ class _SettingsPageState extends State<SettingsPage> {
   // microphone check: loudest level heard per device id, while the user says a few words
   Map<String, double>? _micResults;
   var _micTesting = false;
+  String? _dlStatus;
+  double? _dlProgress;
+  var _downloadingTranslator = false;
 
   @override
   void dispose() {
@@ -278,7 +282,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 online ? 'Có mạng: dùng Google dịch và Gemini (nhận biết tự động, kiểm tra định kỳ)' : 'Không có mạng: tự chuyển sang mô hình trên máy, có mạng lại sẽ tự quay về trực tuyến'),
           ),
           _status(ai.translator.available, 'Bộ dịch Anh ⇄ Việt (VietAI envit5)',
-              ai.translator.available ? 'Sẵn sàng · ~0,2 giây/câu' : 'Chưa cài. Mở thư mục models hoặc xem link tải bên dưới.'),
+              ai.translator.available ? 'Sẵn sàng · ~0,2 giây/câu' : 'Chưa cài. Bấm "Tải bộ dịch offline" bên dưới (cần mạng, chỉ một lần).'),
           _status(ai.llm.available, 'AI tóm tắt / tinh chỉnh',
               ai.llm.available ? 'Sẵn sàng · ${ai.llm.modelName}' : 'Chưa cấu hình hoặc chưa có mô hình khả dụng.'),
           Padding(
@@ -311,6 +315,19 @@ class _SettingsPageState extends State<SettingsPage> {
                     style: const TextStyle(fontSize: 12.5),
                   ),
                   const SizedBox(height: 10),
+                  if (Platform.isWindows && !ai.translator.available) ...[
+                    FilledButton.icon(
+                      icon: const Icon(Icons.download, size: 16),
+                      label: Text(_downloadingTranslator ? 'Đang tải...' : 'Tải bộ dịch offline (một lần, ~250 MB)'),
+                      onPressed: _downloadingTranslator ? null : _downloadTranslator,
+                    ),
+                    if (_downloadingTranslator || _dlStatus != null) ...[
+                      const SizedBox(height: 6),
+                      if (_downloadingTranslator) LinearProgressIndicator(value: _dlProgress),
+                      if (_dlStatus != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(_dlStatus!, style: const TextStyle(fontSize: 12))),
+                    ],
+                    const SizedBox(height: 10),
+                  ],
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
@@ -521,6 +538,29 @@ class _SettingsPageState extends State<SettingsPage> {
     ].join('\n');
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Đã sao chép thông tin máy. Dán vào tin nhắn để gửi cho người hỗ trợ.')));
+  }
+
+  Future<void> _downloadTranslator() async {
+    setState(() {
+      _downloadingTranslator = true;
+      _dlStatus = 'Đang kết nối...';
+      _dlProgress = null;
+    });
+    try {
+      await ModelManager.ensureTranslator((status, [progress]) {
+        if (!mounted) return;
+        setState(() {
+          _dlStatus = status;
+          _dlProgress = progress;
+        });
+      });
+      await widget.engine.init();
+      if (mounted) setState(() => _dlStatus = 'Đã cài xong bộ dịch offline.');
+    } catch (e) {
+      if (mounted) setState(() => _dlStatus = 'Tải thất bại: $e');
+    } finally {
+      if (mounted) setState(() => _downloadingTranslator = false);
+    }
   }
 
   Future<void> _openModelsFolder() async {

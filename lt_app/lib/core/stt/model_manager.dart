@@ -40,6 +40,66 @@ class ModelManager {
     return (enc == null || dec == null || tok == null) ? null : ModelPaths(enc, dec, tok);
   }
 
+  // ---- offline EN<->VI translator pack (lt_translator.exe + envit5), published as a release asset ----
+  static const translatorPackUrl =
+      'https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_Translator_Pack.zip';
+
+  static Future<bool> hasTranslator() async {
+    for (final r in await modelRoots()) {
+      if (File('$r/translator/lt_translator.exe').existsSync() && File('$r/envit5/model.bin').existsSync()) return true;
+    }
+    return false;
+  }
+
+  /// Downloads the offline translator pack (Windows only) into the per-user models folder, so the Lite
+  /// build can translate without internet. The zip holds `translator/` and `envit5/`.
+  static Future<void> ensureTranslator(void Function(String status, [double? progress]) onStatus) async {
+    if (await hasTranslator()) return;
+    final root = '${(await getApplicationSupportDirectory()).path}/models';
+    Directory(root).createSync(recursive: true);
+    final archive = File('$root/translator_pack.zip');
+    final res = await http.Client().send(http.Request('GET', Uri.parse(translatorPackUrl)));
+    if (res.statusCode != 200) throw Exception('Tải bộ dịch offline thất bại (HTTP ${res.statusCode})');
+    final total = res.contentLength ?? 0;
+    var got = 0;
+    final sink = archive.openWrite();
+    try {
+      await for (final c in res.stream) {
+        sink.add(c);
+        got += c.length;
+        onStatus('Đang tải bộ dịch offline: ${(got / 1048576).toStringAsFixed(0)}'
+            '${total > 0 ? ' / ${(total / 1048576).toStringAsFixed(0)}' : ''} MB', total > 0 ? got / total : null);
+      }
+    } finally {
+      await sink.close();
+    }
+    onStatus('Đang giải nén bộ dịch offline...', null);
+    var ok = false;
+    try {
+      final r = await Process.run('tar', ['-xf', archive.path, '-C', root]);
+      ok = r.exitCode == 0;
+    } catch (_) {}
+    if (!ok) {
+      await Isolate.run(() {
+        final zip = ZipDecoder().decodeBytes(File(archive.path).readAsBytesSync());
+        for (final f in zip) {
+          final out = '$root/${f.name}';
+          if (f.isFile) {
+            File(out)
+              ..parent.createSync(recursive: true)
+              ..writeAsBytesSync(f.content as List<int>);
+          } else {
+            Directory(out).createSync(recursive: true);
+          }
+        }
+      });
+    }
+    try {
+      archive.deleteSync();
+    } catch (_) {}
+    if (!await hasTranslator()) throw Exception('Gói bộ dịch không đầy đủ sau khi giải nén');
+  }
+
   // ---- speaker voice-embedding model (~26 MB) ----
   static const _speakerFile = 'wespeaker_en_voxceleb_resnet34.onnx';
 
