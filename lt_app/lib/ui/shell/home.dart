@@ -30,6 +30,7 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> with WindowListener {
   var _tab = 0;
+  var _version = '';
   var _mini = false;
   var _ocrOverlay = false;
   ScreenOcrController? _ocrController;
@@ -48,6 +49,9 @@ class _HomeState extends State<Home> with WindowListener {
     super.initState();
     _lifecycle; // create the listener
     if (Platform.isWindows) windowManager.addListener(this);
+    PackageInfo.fromPlatform().then((p) {
+      if (mounted) setState(() => _version = p.version);
+    }, onError: (Object _) {});
     _checkForUpdateQuietly();
   }
 
@@ -184,6 +188,7 @@ class _HomeState extends State<Home> with WindowListener {
               ocrActive: _ocrOverlay,
               onOcr: Platform.isWindows ? () => _setOcrOverlay(!_ocrOverlay) : null,
               settings: widget.settings,
+              version: _version,
             ),
             Expanded(child: SafeArea(child: pages[_tab])),
           ]),
@@ -212,7 +217,9 @@ class _Sidebar extends StatelessWidget {
     required this.ocrActive,
     required this.onOcr,
     required this.settings,
+    required this.version,
   });
+  final String version;
   final int tab;
   final List<(IconData, IconData, String)> items;
   final ValueChanged<int> onSelect;
@@ -254,7 +261,7 @@ class _Sidebar extends StatelessWidget {
           () => settings.set('darkMode', Theme.of(context).brightness != Brightness.dark),
         ),
         const SizedBox(height: 6),
-        Text('v1.4', textAlign: TextAlign.center, style: TextStyle(color: cs.outline, fontSize: 11)),
+        Text(version.isEmpty ? '' : 'v$version', textAlign: TextAlign.center, style: TextStyle(color: cs.outline, fontSize: 11)),
       ]),
     );
   }
