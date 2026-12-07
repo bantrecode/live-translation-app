@@ -705,6 +705,8 @@ class Engine extends ChangeNotifier {
         if (heard.text.isEmpty) return; // im lặng hoặc hallucination
 
         var detectedLang = heard.lang.toLowerCase();
+        // only English and Vietnamese are expected: Whisper "hears" Thai/Chinese/etc. in noise, so drop those
+        if (detectedLang.isNotEmpty && detectedLang != 'en' && detectedLang != 'vi') return;
         // Kiểm tra thực tế xem văn bản có dấu tiếng Việt không (tránh lỗi nhận nhầm sang en)
         if (_hasVietnameseDiacritics(heard.text)) {
           detectedLang = 'vi';
@@ -766,7 +768,7 @@ class Engine extends ChangeNotifier {
 
       // translation runs on its own so the next segment can be recognised meanwhile
       _pendingTranslations++;
-      unawaited(router.translate(line.original, src.from, src.to, offlineOnly: settings.offlineMode).then((t) {
+      unawaited(_translateWithRetry(line.original, src.from, src.to).then((t) {
         line.translated = t;
       }).catchError((Object e) {
         line.translated = (settings.offlineMode && !localAi.translator.available && Platform.isWindows)
@@ -778,6 +780,19 @@ class Engine extends ChangeNotifier {
       }));
     } catch (e) {
       _set('Lỗi nhận diện: $e');
+    }
+  }
+
+  /// One sentence must never stay on "Đang dịch…" for ever: every attempt is time-limited and a failed
+  /// one is retried once after a short pause (a brief network hiccup is common on a phone).
+  Future<String> _translateWithRetry(String text, String from, String to) async {
+    Future<String> once() =>
+        router.translate(text, from, to, offlineOnly: settings.offlineMode).timeout(const Duration(seconds: 20));
+    try {
+      return await once();
+    } catch (_) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      return once();
     }
   }
 

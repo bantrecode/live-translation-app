@@ -110,7 +110,8 @@ class TranslateRouter {
     // Trên Android: Sử dụng Google ML Kit On-Device Translation
     if (Platform.isAndroid && mobile.isAvailable) {
       try {
-        final res = await mobile.translate(text, from, to);
+        // ML Kit waits for its language model to download: never let one sentence hang on it
+        final res = await mobile.translate(text, from, to).timeout(const Duration(seconds: 8));
         lastEngine = 'mlkit';
         return res;
       } catch (_) {}

@@ -10,3 +10,4 @@ tools/.build-translator/
 lt_app/devtools_options.yaml
 *.log
 __pycache__/
+scratch_*
