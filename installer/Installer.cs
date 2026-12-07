@@ -16,11 +16,22 @@ namespace LiveTranslationInstaller
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            string installDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "LiveTranslation");
+            // version comes from the embedded package name (LiveTranslation_v1.5.1_..._Portable.zip)
+            string version = "";
+            foreach (var n in Assembly.GetExecutingAssembly().GetManifestResourceNames())
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(n, @"_v(\d+(\.\d+)+)");
+                if (m.Success) { version = m.Groups[1].Value; break; }
+            }
+
+            // Update in place: reuse the folder of an existing install (found through its shortcut) so an update
+            // never creates a second copy next to the old one.
+            string installDir = FindExistingInstall()
+                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "LiveTranslation");
 
             var form = new Form
             {
-                Text = "Cài đặt Live Translation v1.5.0",
+                Text = "Cài đặt Live Translation v" + version,
                 Width = 460,
                 Height = 220,
                 FormBorderStyle = FormBorderStyle.FixedDialog,
@@ -31,7 +42,7 @@ namespace LiveTranslationInstaller
 
             var lblTitle = new Label
             {
-                Text = "Đang cài đặt Live Translation v1.5.0...",
+                Text = "Đang cài đặt Live Translation v" + version + "...",
                 Font = new Font("Segoe UI", 12, FontStyle.Bold),
                 Location = new Point(25, 25),
                 AutoSize = true
@@ -144,6 +155,36 @@ namespace LiveTranslationInstaller
 
             form.Shown += (s, e) => timer.Start();
             Application.Run(form);
+        }
+
+        static string FindExistingInstall()
+        {
+            try
+            {
+                var candidates = new[]
+                {
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "Live Translation.lnk"),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Live Translation.lnk"),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "Programs", "Live Translation", "Live Translation.lnk"),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "Live Translation.lnk"),
+                };
+                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                if (shellType == null) return null;
+                dynamic shell = Activator.CreateInstance(shellType);
+                foreach (var lnk in candidates)
+                {
+                    if (!File.Exists(lnk)) continue;
+                    string target = shell.CreateShortcut(lnk).TargetPath;
+                    if (string.IsNullOrEmpty(target) || !File.Exists(target)) continue;
+                    if (!Path.GetFileName(target).Equals("live_translation.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                    string dir = Path.GetDirectoryName(target);
+                    // only reuse a folder we can write to (not Program Files without admin)
+                    string probe = Path.Combine(dir, ".lt_write_test");
+                    try { File.WriteAllText(probe, "x"); File.Delete(probe); return dir; } catch { }
+                }
+            }
+            catch { }
+            return null;
         }
 
         static void CreateShortcut(string shortcutPath, string targetPath, string workingDir)

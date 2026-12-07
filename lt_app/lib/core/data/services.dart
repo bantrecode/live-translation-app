@@ -79,6 +79,8 @@ class Settings extends ChangeNotifier {
   String get vietnameseModel {
     final v = _getString('vietnameseModel');
     if (v != null && v.isNotEmpty) return v;
+    // phones: 'small' took 9-11 s per sentence on a real device, 'base' is far faster
+    if (Platform.isAndroid) return 'base';
     return 'small'; // Chuẩn xác cao cho Tiếng Việt (chuẩn dấu, ngữ pháp)
   }
   set vietnameseModel(String v) => set('vietnameseModel', v);
