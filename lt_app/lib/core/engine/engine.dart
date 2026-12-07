@@ -47,17 +47,27 @@ class Engine extends ChangeNotifier {
   final Settings settings;
 
   /// Offline toolkit (envit5 translator, local LLM); created in [init].
-  late final LocalAi localAi;
-  late final TranslateRouter router;
+  late LocalAi localAi;
+  late TranslateRouter router;
+  var _initialised = false;
 
   /// Whether this device can reach the internet; online engines are used only while it can.
   final network = NetworkStatus();
 
   /// Must be called once before the first use (finds the bundled/downloaded offline models).
+  /// Safe to call again (after models were downloaded or copied in): the offline toolkit is rebuilt.
   Future<void> init() async {
+    final old = _initialised ? localAi.translator : null;
     localAi = LocalAi(await modelRoots(), settings: settings);
     router = TranslateRouter(localAi, translate,
         isOnline: () => network.online.value, onOnlineFailure: network.reportFailure);
+    old?.dispose();
+    localAi.translator.warmUp(); // load the offline translator now, not at the first sentence
+    if (_initialised) {
+      notifyListeners();
+      return;
+    }
+    _initialised = true;
     unawaited(network.start());
     if (Platform.isAndroid) {
       unawaited(router.mobile.ensureModel('en', 'vi'));
@@ -534,7 +544,7 @@ class Engine extends ChangeNotifier {
         .where((l) =>
             !l.refined &&
             l.translated != null &&
-            l.translated != '(lỗi dịch)' &&
+            !l.translated!.startsWith('(lỗi dịch') &&
             (everything || l.seconds < cutoff))
         .take(online ? 15 : 6) // the local model is slower, so it gets smaller batches
         .toList();
@@ -759,7 +769,9 @@ class Engine extends ChangeNotifier {
       unawaited(router.translate(line.original, src.from, src.to, offlineOnly: settings.offlineMode).then((t) {
         line.translated = t;
       }).catchError((Object e) {
-        line.translated = '(lỗi dịch)';
+        line.translated = (settings.offlineMode && !localAi.translator.available && Platform.isWindows)
+            ? '(lỗi dịch: chưa có bộ dịch offline — vào Cài đặt để tải, hoặc tắt chế độ offline)'
+            : '(lỗi dịch)';
       }).whenComplete(() {
         _pendingTranslations--;
         notifyListeners();

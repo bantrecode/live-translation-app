@@ -21,8 +21,11 @@ String? _firstExisting(List<String> roots, String relative) {
 
 /// Offline EN<->VI translator: a bundled sidecar process speaking JSON lines over stdin/stdout.
 class LocalTranslator {
-  LocalTranslator(this.roots);
+  LocalTranslator(this.roots, {this.startTimeout = const Duration(seconds: 180)});
   final List<String> roots;
+
+  /// Loading the 270 MB model can take a long time on a slow disk or while antivirus scans the files.
+  Duration startTimeout;
 
   Process? _proc;
   Future<void>? _starting;
@@ -37,8 +40,28 @@ class LocalTranslator {
 
   bool get available => _exe != null && _modelDir != null;
 
+  /// Starts loading the model in the background so the first sentence does not wait for it.
+  void warmUp() {
+    if (!available) return;
+    (_starting ??= _start()).then((_) {}, onError: (Object _) {});
+  }
+
   Future<void> _start() async {
+    Process? started;
+    try {
+      await _launch((p) => started = p);
+    } catch (_) {
+      // a failed start must not poison later calls: forget it so the next sentence tries again
+      started?.kill();
+      if (identical(_proc, started)) _proc = null;
+      _starting = null;
+      rethrow;
+    }
+  }
+
+  Future<void> _launch(void Function(Process) onProcess) async {
     final proc = await Process.start(_exe!, ['--model', _modelDir!]);
+    onProcess(proc);
     KillOnExit.add(proc.pid); // never outlive the app
     _proc = proc;
     final ready = Completer<void>();
@@ -58,6 +81,10 @@ class LocalTranslator {
         }
       } catch (_) {}
     }, onDone: () {
+      if (!identical(_proc, proc)) {
+        if (!ready.isCompleted) ready.completeError(Exception('Bộ dịch offline không khởi động được'));
+        return; // an abandoned attempt: do not disturb the one that replaced it
+      }
       _proc = null;
       _starting = null;
       for (final c in _pending.values) {
@@ -67,7 +94,7 @@ class LocalTranslator {
       if (!ready.isCompleted) ready.completeError(Exception('Bộ dịch offline không khởi động được'));
     });
     proc.stderr.drain<void>(); // an unread pipe would eventually block the child
-    await ready.future.timeout(const Duration(seconds: 60));
+    await ready.future.timeout(startTimeout);
   }
 
   Future<String> translate(String text, String from, String to) async {
@@ -87,6 +114,10 @@ class LocalTranslator {
     _proc?.kill();
     _proc = null;
     _starting = null;
+    for (final c in _pending.values) {
+      c.completeError(Exception('Bộ dịch offline đã dừng'));
+    }
+    _pending.clear();
   }
 }
 
@@ -267,8 +298,8 @@ class LocalLlm {
 
 /// The offline toolkit shared by the whole app.
 class LocalAi {
-  LocalAi(List<String> roots, {Settings? settings})
-      : translator = LocalTranslator(roots),
+  LocalAi(List<String> roots, {Settings? settings, Duration translatorStartTimeout = const Duration(seconds: 180)})
+      : translator = LocalTranslator(roots, startTimeout: translatorStartTimeout),
         llm = LocalLlm(roots, settings: settings);
   final LocalTranslator translator;
   final LocalLlm llm;
