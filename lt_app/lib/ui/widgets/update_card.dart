@@ -117,7 +117,7 @@ class _UpdateCardState extends State<UpdateCard> {
               if (info.notes.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Text(info.notes, maxLines: 8, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                  child: Text(_plainNotes(info.notes), maxLines: 8, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
                 ),
               const SizedBox(height: 10),
             ],
@@ -126,14 +126,14 @@ class _UpdateCardState extends State<UpdateCard> {
               const SizedBox(height: 6),
               Text(_progress < 0 ? 'Đang tải...' : 'Đang tải ${(_progress * 100).round()}%. App sẽ tự đóng để cài đặt.'),
             ] else
-              Row(children: [
+              // Wrap, not Row: on a narrow phone the two buttons do not fit side by side
+              Wrap(spacing: 10, runSpacing: 8, children: [
                 if (_phase == _Phase.available)
                   FilledButton.icon(
                     icon: const Icon(Icons.download),
                     label: Text(Platform.isAndroid ? 'Tải bản mới' : 'Tải và cài đặt'),
                     onPressed: _install,
                   ),
-                if (_phase == _Phase.available) const SizedBox(width: 10),
                 OutlinedButton.icon(
                   icon: _phase == _Phase.checking
                       ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
@@ -148,6 +148,13 @@ class _UpdateCardState extends State<UpdateCard> {
     );
   }
 }
+
+/// GitHub release notes are Markdown; the card shows plain text, so drop the markers and blank lines.
+String _plainNotes(String md) => md
+    .split('\n')
+    .map((l) => l.replaceAll('**', '').replaceFirst(RegExp(r'^\s*#+\s*'), '').replaceFirst(RegExp(r'^\s*[-*]\s+'), '• ').trimRight())
+    .where((l) => l.isNotEmpty)
+    .join('\n');
 
 class _Line extends StatelessWidget {
   const _Line(this.icon, this.color, this.text);

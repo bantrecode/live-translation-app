@@ -141,12 +141,12 @@ void main() {
         ));
         await tester.pump();
         await tester.tap(find.text('Kiểm tra cập nhật'));
-        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await _until(tester, () => find.text('Có bản mới 1.5.0').evaluate().isNotEmpty);
         await tester.pump();
         expect(find.text('Có bản mới 1.5.0'), findsOneWidget);
 
         await tester.tap(find.text('Tải và cài đặt'));
-        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await _until(tester, () => exited);
         await tester.pump();
       });
       expect(ran, isNotNull);
@@ -155,22 +155,48 @@ void main() {
       ran!.deleteSync();
     });
 
+    testWidgets('card: both buttons fit on a 360 dp wide phone (no overflow)', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(body: Padding(padding: const EdgeInsets.all(20), child: UpdateCard(updater: up(), currentVersion: '1.4.0'))),
+        ));
+        await tester.pump();
+        await tester.tap(find.text('Kiểm tra cập nhật'));
+        await _until(tester, () => find.text('Có bản mới 1.5.0').evaluate().isNotEmpty);
+        await tester.pump();
+        expect(find.text('Có bản mới 1.5.0'), findsOneWidget);
+        expect(find.text('Kiểm tra cập nhật'), findsOneWidget);
+      });
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('card: says latest when up to date, error when offline', (tester) async {
       await tester.runAsync(() async {
         await tester.pumpWidget(MaterialApp(home: Scaffold(body: UpdateCard(updater: up(), currentVersion: '1.5.0'))));
         await tester.pump();
         await tester.tap(find.text('Kiểm tra cập nhật'));
-        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await _until(tester, () => find.text('Bạn đang dùng bản mới nhất.').evaluate().isNotEmpty);
         await tester.pump();
         expect(find.text('Bạn đang dùng bản mới nhất.'), findsOneWidget);
 
         await gh.stop();
         await tester.tap(find.text('Kiểm tra cập nhật'));
-        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await _until(tester, () => find.textContaining('Không kiểm tra được').evaluate().isNotEmpty);
         await tester.pump();
         expect(find.textContaining('Không kiểm tra được'), findsOneWidget);
         gh = await FakeGithub().start(); // so tearDown has something to stop
       });
     });
   });
+}
+
+/// Waits (real time) until [done] holds, so the test does not depend on how busy the machine is.
+Future<void> _until(WidgetTester tester, bool Function() done) async {
+  for (var i = 0; i < 200 && !done(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await tester.pump();
+  }
 }

@@ -16,7 +16,7 @@ namespace LiveTranslationInstaller
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            // version comes from the embedded package name (LiveTranslation_v1.6.0_..._Portable.zip)
+            // version comes from the embedded package name (LiveTranslation_v1.6.1_..._Portable.zip)
             string version = "";
             foreach (var n in Assembly.GetExecutingAssembly().GetManifestResourceNames())
             {

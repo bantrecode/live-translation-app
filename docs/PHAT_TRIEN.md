@@ -238,6 +238,6 @@ Trong Cài đặt có thẻ **Cập nhật ứng dụng**: hỏi GitHub Releases
 
 Test không cần phát hành thật:
 - `cd lt_app && flutter test test/updater_test.dart`: chạy với server GitHub giả (so phiên bản, chọn file, tải đủ/đứt giữa chừng, mất mạng, nút trên giao diện).
-- Thử trên app thật: `dart run tool/fake_release_server.dart --asset ..\dist\LiveTranslation_Setup_v1.6.0.exe`, rồi ở terminal khác `$env:LT_UPDATE_API='http://127.0.0.1:8787'; flutter run -d windows` và bấm *Kiểm tra cập nhật* trong Cài đặt.
+- Thử trên app thật: `dart run tool/fake_release_server.dart --asset ..\dist\LiveTranslation_Setup_v1.6.1.exe`, rồi ở terminal khác `$env:LT_UPDATE_API='http://127.0.0.1:8787'; flutter run -d windows` và bấm *Kiểm tra cập nhật* trong Cài đặt.
 
 Khi phát hành: đính kèm cả file `.sha256` (script build tự tạo cạnh Setup, Portable và APK). Nút Cập nhật so mã này với file vừa tải; sai mã thì huỷ, không chạy bộ cài. App cũng tự kiểm tra bản mới khi mở (tối đa 12 giờ một lần) và chỉ báo khi có bản mới.

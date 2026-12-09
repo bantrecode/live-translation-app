@@ -281,7 +281,13 @@ class Engine extends ChangeNotifier {
   /// The lines of the spoken recording only (without the screen-text lines).
   List<Line> get _speechLines => lines.where((l) => l.source != 'chat').toList();
 
-  Future<void> _writeOcrRecord() async {
+  Future<void> _ocrWriting = Future.value();
+
+  /// Writes are queued one after another: two writes running at once could both pick a file name
+  /// (a different second under load) and split one scan session over two files.
+  Future<void> _writeOcrRecord() => _ocrWriting = _ocrWriting.then((_) => _writeOcrRecordNow());
+
+  Future<void> _writeOcrRecordNow() async {
     if (_ocrRecord.isEmpty) return;
     try {
       if (_ocrPath == null) {

@@ -1,4 +1,4 @@
-﻿# Live Translation
+# Live Translation
 
 Dịch trực tiếp Anh ⇄ Việt cho Windows và Android: nghe âm thanh Zoom/Teams/video hoặc micro, hiện bản dịch gần như tức thì, tách người nói (Người 1, 2, 3…), lưu bản ghi theo thư mục và tạo biên bản chi tiết bằng AI.
 
@@ -8,11 +8,11 @@ Dịch trực tiếp Anh ⇄ Việt cho Windows và Android: nghe âm thanh Zoom
 
 | Thiết bị | File | Ghi chú |
 |---|---|---|
-| Windows 10/11 (khuyên dùng) | [**Tải LiveTranslation_Setup_v1.6.0_Lite.exe**](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_Setup_v1.6.0_Lite.exe) (**21 MB**) | Bản gọn, tải rất nhanh. Dịch bằng Google khi có mạng |
-| Windows, dùng được khi không có mạng | [Tải LiveTranslation_Setup_v1.6.0.exe](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_Setup_v1.6.0.exe) (326 MB) | Bản đầy đủ, kèm bộ dịch offline |
-| Windows (không cần cài) | [Tải LiveTranslation_v1.6.0_Lite_Portable.zip](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_v1.6.0_Lite_Portable.zip) (21 MB) | Giải nén rồi mở `live_translation.exe` |
-| Android (điện thoại đời mới) | [Tải LiveTranslation_v1.6.0_arm64-v8a.apk](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_v1.6.0_arm64-v8a.apk) (61 MB) | Đa số máy từ 2017 trở lại |
-| Android (máy cũ) | [Tải LiveTranslation_v1.6.0_armeabi-v7a.apk](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_v1.6.0_armeabi-v7a.apk) (47 MB) | |
+| Windows 10/11 (khuyên dùng) | [**Tải LiveTranslation_Setup_v1.6.1_Lite.exe**](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_Setup_v1.6.1_Lite.exe) (**21 MB**) | Bản gọn, tải rất nhanh. Dịch bằng Google khi có mạng |
+| Windows, dùng được khi không có mạng | [Tải LiveTranslation_Setup_v1.6.1.exe](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_Setup_v1.6.1.exe) (326 MB) | Bản đầy đủ, kèm bộ dịch offline |
+| Windows (không cần cài) | [Tải LiveTranslation_v1.6.1_Lite_Portable.zip](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_v1.6.1_Lite_Portable.zip) (21 MB) | Giải nén rồi mở `live_translation.exe` |
+| Android (điện thoại đời mới) | [Tải LiveTranslation_v1.6.1_arm64-v8a.apk](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_v1.6.1_arm64-v8a.apk) (61 MB) | Đa số máy từ 2017 trở lại |
+| Android (máy cũ) | [Tải LiveTranslation_v1.6.1_armeabi-v7a.apk](https://github.com/bantrecode/live-translation-app/releases/latest/download/LiveTranslation_v1.6.1_armeabi-v7a.apk) (47 MB) | |
 
 Lần chạy đầu cần có mạng để app tải các mô hình nhận diện còn thiếu (vài chục đến vài trăm MB, chỉ một lần).
 
