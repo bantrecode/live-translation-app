@@ -200,10 +200,16 @@ class _LivePageState extends State<LivePage> {
                 label: offline ? 'Offline' : 'Trực tuyến',
                 color: offline ? ocrColor : const Color(0xFF34D399),
                 tooltip: widget.settings.offlineMode
-                    ? 'Chế độ offline: chỉ dùng mô hình trên máy'
+                    ? 'Chế độ offline: chỉ dùng mô hình trên máy. Chạm để chuyển sang trực tuyến.'
                     : online
                         ? 'Có mạng: dịch bằng Google, tinh chỉnh bằng Gemini'
+                            '${Platform.isAndroid && widget.settings.onlineStt ? (widget.settings.geminiKey.isEmpty ? ', nhận diện giọng nói cần Gemini API key (Cài đặt)' : ', nhận diện giọng nói bằng Gemini') : ''}'
+                            '. Chạm để chuyển sang offline.'
                         : 'Không có mạng: tự dùng mô hình ngoại tuyến',
+                onTap: () async {
+                  await widget.settings.set('offlineMode', !widget.settings.offlineMode);
+                  if (mounted) setState(() {});
+                },
               );
             },
           ),

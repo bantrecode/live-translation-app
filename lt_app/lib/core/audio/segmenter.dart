@@ -26,9 +26,23 @@ Int16List normalizeGain(Int16List samples, {double target = 20000, double maxGai
 }
 
 class Segment {
-  Segment(this.samples, this.start);
+  Segment(this.samples, this.start, {this.rms = 0});
   final Int16List samples;
   final double start;
+
+  /// RMS of the audio as captured (before any later gain boost), 0 if unknown. A far-away voice or room
+  /// chatter is much quieter than someone speaking to the phone, which lets us drop it.
+  final double rms;
+}
+
+/// RMS of an int16 buffer.
+double rmsOf(Int16List s) {
+  if (s.isEmpty) return 0;
+  var sum = 0.0;
+  for (final v in s) {
+    sum += v * v;
+  }
+  return sqrt(sum / s.length);
 }
 
 /// Energy-based voice activity detection (VAD) for one stream: cuts speech into segments on silence.
@@ -113,6 +127,9 @@ class Segmenter {
         _active = true;
         _start = _clock.elapsedMilliseconds / 1000;
         _buf = [..._preroll, block];
+        _bufRms
+          ..clear()
+          ..addAll([..._preroll.map(_rms), lastRms]);
         _silence = 0;
       } else {
         _preroll.add(block);
@@ -121,12 +138,58 @@ class Segmenter {
       return null;
     }
     _buf.add(block);
+    _bufRms.add(lastRms);
     _silence = loud ? 0 : _silence + block.length;
     final total = _buf.fold<int>(0, (a, b) => a + b.length);
-    if (_silence >= endSilenceSec * sampleRate || total >= maxSegmentSec * sampleRate) {
+    if (_silence >= endSilenceSec * sampleRate) return _finish();
+    // Long sentence: do not wait for the hard limit. Once past [_softFraction] of it, a short breath
+    // pause (not a full end-of-sentence silence) is a better place to cut than the middle of a word.
+    if (total >= maxSegmentSec * _softFraction * sampleRate && _silence >= _softSilenceSec * sampleRate) {
       return _finish();
     }
+    if (total >= maxSegmentSec * sampleRate) return _cutAtQuietest();
     return null;
+  }
+
+  static const _softFraction = 0.6;
+  static const _softSilenceSec = 0.2;
+  final _bufRms = <double>[]; // RMS of every block in [_buf], to find the quietest place to cut
+
+  /// Hard limit reached while still talking: cut where the audio was quietest in the last quarter of the
+  /// segment (a gap between words) and carry the rest over into the next segment, instead of chopping
+  /// through the middle of a word.
+  Segment? _cutAtQuietest() {
+    final n = _buf.length;
+    if (n < 4) return _finish();
+    final from = (n * 0.75).floor().clamp(1, n - 1);
+    var best = from;
+    for (var i = from; i < n - 1; i++) {
+      if (_bufRms[i] <= _bufRms[best]) best = i;
+    }
+    final cut = best + 1; // blocks [0, cut) go out, [cut, n) stay
+    final head = _buf.sublist(0, cut);
+    final tail = _buf.sublist(cut);
+    final tailRms = _bufRms.sublist(cut);
+    final audio = _join(head);
+    final start = _start;
+    _start = start + audio.length / sampleRate;
+    _buf = tail;
+    _bufRms
+      ..clear()
+      ..addAll(tailRms);
+    _silence = 0;
+    return Segment(audio, start, rms: rmsOf(audio));
+  }
+
+  static Int16List _join(List<Int16List> blocks) {
+    final total = blocks.fold<int>(0, (a, b) => a + b.length);
+    final audio = Int16List(total);
+    var o = 0;
+    for (final b in blocks) {
+      audio.setRange(o, o + b.length, b);
+      o += b.length;
+    }
+    return audio;
   }
 
   /// True if this stream carried loud audio at any point in [from, to] seconds.
@@ -144,19 +207,15 @@ class Segmenter {
   }
 
   Segment? _finish() {
-    final total = _buf.fold<int>(0, (a, b) => a + b.length);
-    final audio = Int16List(total);
-    var o = 0;
-    for (final b in _buf) {
-      audio.setRange(o, o + b.length, b);
-      o += b.length;
-    }
+    final audio = _join(_buf);
+    final total = audio.length;
     final speech = total - _silence;
     final start = _start;
     _preroll.clear();
     _buf = [];
+    _bufRms.clear();
     _active = false;
     _silence = 0;
-    return speech < minSpeechSec * sampleRate ? null : Segment(audio, start);
+    return speech < minSpeechSec * sampleRate ? null : Segment(audio, start, rms: rmsOf(audio));
   }
 }

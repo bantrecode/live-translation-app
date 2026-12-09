@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
@@ -132,12 +133,23 @@ class _HomeState extends State<Home> with WindowListener {
   }
 
   Future<void> _setOcrOverlay(bool on) async {
-    _ocrController ??= ScreenOcrController(
-      translator: widget.engine.router.translate,
-      onOcrSentence: (original, translated) {
-        widget.engine.addChatLine(original, translated);
-      },
-    );
+    if (_ocrController == null) {
+      _ocrController = ScreenOcrController(
+        translator: widget.engine.router.translate,
+        // the original appears the moment it is read; the translation fills in right after
+        onOcrDetected: widget.engine.addChatLine,
+        onOcrTranslated: widget.engine.setChatTranslation,
+        // the engine saves the OCR session as its own record; ending it is the frame closing
+        onSessionEnded: () => unawaited(widget.engine.endOcrSession()),
+        writeLog: false,
+      );
+      // closing the frame with its own X must flip the sidebar / Live buttons too
+      _ocrController!.addListener(() {
+        if (!Platform.isWindows || !mounted) return;
+        final active = _ocrController!.isTargetFrameActive;
+        if (active != _ocrOverlay) setState(() => _ocrOverlay = active);
+      });
+    }
 
     if (Platform.isWindows) {
       if (on) {

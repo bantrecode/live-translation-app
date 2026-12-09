@@ -100,6 +100,107 @@ class ModelManager {
     if (!await hasTranslator()) throw Exception('Gói bộ dịch không đầy đủ sau khi giải nén');
   }
 
+  // ---- offline summary / refine LLM (llama.cpp server + a GGUF model), Windows ----
+  static const llmFileName = 'qwen2.5-3b-instruct-q4_k_m.gguf';
+  static const llmUrl = 'https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/$llmFileName';
+
+  static Future<bool> hasLlmModel() async {
+    for (final r in await modelRoots()) {
+      final d = Directory('$r/llm');
+      if (!d.existsSync()) continue;
+      for (final f in d.listSync()) {
+        if (f is File && f.path.endsWith('.gguf')) return true;
+      }
+    }
+    return false;
+  }
+
+  static Future<bool> hasLlamaServer() async {
+    for (final r in await modelRoots()) {
+      if (File('$r/llama/llama-server.exe').existsSync()) return true;
+    }
+    return false;
+  }
+
+  /// Streams [url] into [target] (via a .part file so an interrupted download is never mistaken for a model).
+  static Future<void> _downloadFile(String url, File target, String label, void Function(String, [double?]) onStatus,
+      {Map<String, String>? headers}) async {
+    target.parent.createSync(recursive: true);
+    final part = File('${target.path}.part');
+    final req = http.Request('GET', Uri.parse(url));
+    if (headers != null) req.headers.addAll(headers);
+    final res = await http.Client().send(req);
+    if (res.statusCode != 200) throw Exception('Tải $label thất bại (HTTP ${res.statusCode})');
+    final total = res.contentLength ?? 0;
+    var got = 0;
+    final sink = part.openWrite();
+    try {
+      await for (final c in res.stream) {
+        sink.add(c);
+        got += c.length;
+        onStatus('Đang tải $label: ${(got / 1048576).toStringAsFixed(0)}'
+            '${total > 0 ? ' / ${(total / 1048576).toStringAsFixed(0)}' : ''} MB', total > 0 ? got / total : null);
+      }
+    } catch (_) {
+      await sink.close();
+      try {
+        part.deleteSync();
+      } catch (_) {}
+      rethrow;
+    }
+    await sink.close();
+    if (target.existsSync()) target.deleteSync();
+    part.renameSync(target.path);
+  }
+
+  static Future<void> ensureLlmModel(void Function(String status, [double? progress]) onStatus) async {
+    if (await hasLlmModel()) return;
+    final root = '${(await getApplicationSupportDirectory()).path}/models';
+    await _downloadFile(llmUrl, File('$root/llm/$llmFileName'), 'AI tóm tắt (~2,1 GB)', onStatus);
+  }
+
+  /// Downloads the latest llama.cpp CPU build for Windows and unpacks it into `models/llama/`.
+  static Future<void> ensureLlamaServer(void Function(String status, [double? progress]) onStatus) async {
+    if (await hasLlamaServer()) return;
+    onStatus('Đang tìm bản llama.cpp mới nhất...', null);
+    final api = await http
+        .get(Uri.parse('https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=8'),
+            headers: {'Accept': 'application/vnd.github+json'})
+        .timeout(const Duration(seconds: 20));
+    if (api.statusCode != 200) throw Exception('Không lấy được thông tin llama.cpp (HTTP ${api.statusCode})');
+    final assets = RegExp(r'"browser_download_url"\s*:\s*"([^"]+)"').allMatches(api.body).map((m) => m.group(1)!);
+    final url = assets.firstWhere((u) => RegExp(r'bin-win-cpu-x64\.zip$').hasMatch(u),
+        orElse: () => throw Exception('Không thấy bản llama.cpp cho Windows'));
+    final root = '${(await getApplicationSupportDirectory()).path}/models';
+    final archive = File('$root/llama_cpu.zip');
+    await _downloadFile(url, archive, 'engine AI (llama.cpp)', onStatus);
+    onStatus('Đang giải nén engine AI...', null);
+    final dir = Directory('$root/llama')..createSync(recursive: true);
+    var ok = false;
+    try {
+      ok = (await Process.run('tar', ['-xf', archive.path, '-C', dir.path])).exitCode == 0;
+    } catch (_) {}
+    if (!ok) {
+      final dirPath = dir.path, archivePath = archive.path;
+      await Isolate.run(() => extractFileToDisk(archivePath, dirPath));
+    }
+    try {
+      archive.deleteSync();
+    } catch (_) {}
+    // some builds unpack into a sub-folder: lift everything next to llama-server.exe up to models/llama/
+    if (!File('${dir.path}/llama-server.exe').existsSync()) {
+      for (final f in dir.listSync(recursive: true)) {
+        if (f is File && f.path.replaceAll('\\', '/').endsWith('/llama-server.exe')) {
+          for (final x in f.parent.listSync()) {
+            if (x is File) x.copySync('${dir.path}/${x.path.replaceAll('\\', '/').split('/').last}');
+          }
+          break;
+        }
+      }
+    }
+    if (!File('${dir.path}/llama-server.exe').existsSync()) throw Exception('Không thấy llama-server.exe sau khi giải nén');
+  }
+
   // ---- speaker voice-embedding model (~26 MB) ----
   static const _speakerFile = 'wespeaker_en_voxceleb_resnet34.onnx';
 

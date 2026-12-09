@@ -72,6 +72,9 @@ class Engine extends ChangeNotifier {
     if (Platform.isAndroid) {
       unawaited(router.mobile.ensureModel('en', 'vi'));
       unawaited(router.mobile.ensureModel('vi', 'en'));
+      // open the HTTPS connection to Google now: the very first request on a cold connection can take
+      // several seconds while the phone is busy loading models, and would otherwise hit a sentence
+      unawaited(translate('hello', 'en', 'vi').then((_) {}, onError: (Object _) {}));
     }
   }
 
@@ -244,12 +247,68 @@ class Engine extends ChangeNotifier {
 
   double get elapsed => _clock.elapsedMilliseconds / 1000;
 
-  /// Thêm một câu nhận diện được từ ô chat màn hình (OCR) vào luồng dịch chính
-  void addChatLine(String original, String translated) {
-    final line = Line(elapsed, 'chat', original);
-    line.translated = translated;
+  /// Thêm một câu nhận diện được từ ô chat màn hình (OCR). Câu hiện trong màn hình Trực tiếp, nhưng được
+  /// lưu thành BẢN RIÊNG ([_ocrRecord]) và không lẫn vào bản ghi âm bài học (xem [_speechLines]).
+  ///
+  /// The original can be shown at once (no [translated]) and the translation filled in later with
+  /// [setChatTranslation], using the handle returned here.
+  Object addChatLine(String original, [String? translated]) {
+    final line = Line(elapsed, 'chat', original)..translated = translated;
     lines.add(line);
+    // the OCR record has its own clock, so its time stamps start at 00:00 whether or not anything is recording
+    _ocrClock ??= Stopwatch()..start();
+    final record = Line(_ocrClock!.elapsedMilliseconds / 1000, 'chat', original)..translated = translated;
+    _ocrRecord.add(record);
+    unawaited(_writeOcrRecord());
     notifyListeners();
+    return (line, record);
+  }
+
+  /// Fills in the translation of a line added with [addChatLine] (the handle it returned).
+  void setChatTranslation(Object? handle, String translated) {
+    if (handle is! (Line, Line)) return;
+    handle.$1.translated = translated;
+    handle.$2.translated = translated;
+    unawaited(_writeOcrRecord());
+    notifyListeners();
+  }
+
+  // ---- the OCR scan session is saved as its own record, apart from the lesson recording ----
+  final _ocrRecord = <Line>[];
+  Stopwatch? _ocrClock;
+  String? _ocrPath;
+
+  /// The lines of the spoken recording only (without the screen-text lines).
+  List<Line> get _speechLines => lines.where((l) => l.source != 'chat').toList();
+
+  Future<void> _writeOcrRecord() async {
+    if (_ocrRecord.isEmpty) return;
+    try {
+      if (_ocrPath == null) {
+        final dir = await recordTargetDir(settings.recordFolder);
+        final t = DateTime.now();
+        String two(int n) => n.toString().padLeft(2, '0');
+        _ocrPath = '${dir.path}/ocr_${t.year}${two(t.month)}${two(t.day)}_${two(t.hour)}${two(t.minute)}${two(t.second)}.txt';
+      }
+      await File(_ocrPath!).writeAsString(transcriptText(_ocrRecord));
+    } catch (e) {
+      debugPrint('OCR record not saved: $e');
+    }
+  }
+
+  /// The scan frame was closed (with the app's button or the X on the frame): finish and save the OCR
+  /// record. The next scan starts a fresh one.
+  Future<void> endOcrSession() async {
+    await _writeOcrRecord();
+    final path = _ocrPath;
+    final had = _ocrRecord.isNotEmpty;
+    _ocrRecord.clear();
+    _ocrClock = null;
+    _ocrPath = null;
+    if (had && path != null) {
+      lastSavedPath = path; // the Records page picks it up
+      notifyListeners();
+    }
   }
 
   void _set(String s, [double? progress]) {
@@ -324,7 +383,8 @@ class Engine extends ChangeNotifier {
 
       // split the CPU between the recognisers instead of letting them fight over every core
       final cores = Platform.numberOfProcessors;
-      final threads = ((cores - 2) ~/ wanted.length).clamp(2, 8);
+      // phones are big.LITTLE: more than 4 threads lands on slow cores and starves the UI/network, so cap it there
+      final threads = ((cores - 2) ~/ wanted.length).clamp(2, Platform.isAndroid ? 4 : 8);
 
       // Clean up workers no longer needed
       _workers.removeWhere((id, w) {
@@ -375,6 +435,8 @@ class Engine extends ChangeNotifier {
         ..reset()
         ..start();
       final fast = settings.fastResponse;
+      final onlineNow = _onlineSttReady;
+      double cap(double sec) => onlineNow && sec > _onlineMaxSegmentSec ? _onlineMaxSegmentSec : sec;
       _segmenters.clear();
       for (final id in wanted) {
         if (mode == Mode.faceToFace) {
@@ -385,7 +447,7 @@ class Engine extends ChangeNotifier {
             adaptive: true,
             endSilenceSec: fast ? (_faceFast ? 0.5 : 0.65) : 0.85, // đủ nhịp thở tiếng Việt, không cắt cụt giữa chừng
             minSpeechSec: 0.25,
-            maxSegmentSec: 12.0,
+            maxSegmentSec: cap(12.0),
           );
         } else if (mode == Mode.meeting) {
           // Chế độ Họp Online: Kênh Loa và Mic hoàn toàn độc lập
@@ -396,7 +458,7 @@ class Engine extends ChangeNotifier {
                   adaptive: true,
                   endSilenceSec: fast ? (_fastMic ? 0.5 : 0.65) : 0.85, // Cho câu tiếng Việt đủ thời gian lấy hơi
                   minSpeechSec: 0.25,
-                  maxSegmentSec: 10.0,
+                  maxSegmentSec: cap(10.0),
                 )
               : Segmenter(
                   _clock,
@@ -414,7 +476,7 @@ class Engine extends ChangeNotifier {
             adaptive: !isDesktop,
             endSilenceSec: fast ? 0.45 : 0.8,
             minSpeechSec: fast ? 0.25 : 0.35,
-            maxSegmentSec: 10.0,
+            maxSegmentSec: cap(10.0),
           );
         }
       }
@@ -501,8 +563,9 @@ class Engine extends ChangeNotifier {
       draftTranslation.value = '';
       return;
     }
-    // translate while speaking, but at most one request at a time and about every 400 ms
-    _draftTimer ??= Timer(const Duration(milliseconds: 400), () {
+    // translate while speaking, but at most one request at a time and about every 200 ms
+    // (Google answers in ~0.15 s, so a shorter wait gets the live translation out sooner without piling up requests)
+    _draftTimer ??= Timer(const Duration(milliseconds: 200), () {
       _draftTimer = null;
       unawaited(_translateDraft());
     });
@@ -623,8 +686,9 @@ class Engine extends ChangeNotifier {
   }
 
   void _saveDraft() {
-    if (_sessionPath == null || lines.isEmpty) return;
-    File(_sessionPath!).writeAsString(transcriptText(lines)).catchError((Object _) => File(_sessionPath!));
+    final speech = _speechLines;
+    if (_sessionPath == null || speech.isEmpty) return;
+    File(_sessionPath!).writeAsString(transcriptText(speech)).catchError((Object _) => File(_sessionPath!));
   }
 
   /// After 20 s with the microphone on, warn if it has produced (almost) no signal at all.
@@ -683,9 +747,63 @@ class Engine extends ChangeNotifier {
     // voice embedding runs in parallel with recognition (the other side, or both people in face-to-face)
     final voice = (_embedder != null && (source == 'sys' || mode == Mode.faceToFace)) ? _embedder!.embed(seg.samples) : null;
     // a laptop microphone hears people from a distance: bring quiet speech up before recognition
-    if (source == 'mic') seg = Segment(normalizeGain(seg.samples), seg.start);
+    if (source == 'mic') seg = Segment(normalizeGain(seg.samples), seg.start, rms: seg.rms);
     final prev = _chains[source] ?? Future.value();
     _chains[source] = prev.then((_) => _process(source, seg, draftEnd, voice));
+  }
+
+  // ---- online speech recognition (Android): Gemini first, the on-device model is the fallback ----
+  var _onlineSttFails = 0;
+
+  /// Segments quieter than this (RMS of the raw capture) are treated as background and not sent.
+  double get _minOnlineRms => settings.micRms * 1.5;
+
+  /// Online recognition cost grows with the audio length, so while it is on, long sentences are cut sooner
+  /// (at a breath pause once past 60% of this) to keep every result a few seconds away.
+  static const _onlineMaxSegmentSec = 5.0;
+  var _onlineSttPausedUntil = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// True while speech should go to Gemini: Android only, switched on, a key, not in offline mode, network up.
+  bool get _onlineSttReady =>
+      Platform.isAndroid &&
+      settings.onlineStt &&
+      !settings.offlineMode &&
+      settings.geminiKey.isNotEmpty &&
+      network.online.value &&
+      DateTime.now().isAfter(_onlineSttPausedUntil);
+
+  /// Recognises [seg] with Gemini. Null = not available or it failed (the caller then uses the on-device
+  /// model); an empty text = Gemini heard no speech. Three failures in a row pause it for a minute so a bad
+  /// key or a bad connection never slows every sentence.
+  Future<({String text, String lang})?> _onlineHeard(Segment seg, {String hint = ''}) async {
+    if (!_onlineSttReady) return null;
+    // a far-away voice or room chatter reaches the mic much quieter than someone speaking to the phone:
+    // skip it without even calling Gemini (faster, and no invented words)
+    if (seg.rms > 0 && seg.rms < _minOnlineRms) {
+      debugPrint('[stt] skipped, too quiet (rms ${seg.rms.toStringAsFixed(0)} < ${_minOnlineRms.toStringAsFixed(0)})');
+      return (text: '', lang: hint);
+    }
+    try {
+      final sw = Stopwatch()..start();
+      // speech to text wants the fastest model: flash-lite unless the user picked a specific one
+      final model = (settings.geminiModel.isEmpty || settings.geminiModel == geminiAuto) ? geminiFallbackModels.first : settings.geminiModel;
+      final text = await geminiTranscribe(settings.geminiKey, model, seg.samples, hint: hint).timeout(const Duration(seconds: 12));
+      debugPrint('[stt] online ${sw.elapsedMilliseconds}ms model=${GeminiModels.lastUsed} rms=${seg.rms.toStringAsFixed(0)}');
+      _onlineSttFails = 0;
+      if (isNoiseTranscript(text)) {
+        if (text.isNotEmpty) debugPrint('[stt] dropped as noise: "$text"');
+        return (text: '', lang: hint);
+      }
+      final lang = hint.isNotEmpty ? hint : (_hasVietnameseDiacritics(text) ? 'vi' : 'en');
+      return (text: text, lang: lang);
+    } catch (e) {
+      debugPrint('[stt] online failed, using the on-device model: $e');
+      if (++_onlineSttFails >= 3) {
+        _onlineSttFails = 0;
+        _onlineSttPausedUntil = DateTime.now().add(const Duration(minutes: 1));
+      }
+      return null;
+    }
   }
 
   Future<void> _process(String source, Segment seg, [Future<String>? draftEnd, Future<List<double>?>? voice]) async {
@@ -698,9 +816,10 @@ class Engine extends ChangeNotifier {
         // Chế độ Gặp mặt: 1 mic thu xen kẽ cả 2 người
         // Dùng prompt mồi song ngữ Anh - Việt để neo đúng ngữ âm, từ vựng và dấu câu
         const prompt = 'Hello, how are you? Xin chào, cảm ơn bạn. Đây là cuộc hội thoại tiếng Việt và tiếng Anh có dấu đầy đủ, chuẩn chính tả.';
-        final heard = _faceFast
-            ? await _faceToFaceFast(seg)
-            : await _workers['mic']!.transcribe('', seg.samples, prompt: prompt);
+        final heard = await _onlineHeard(seg) ??
+            (_faceFast
+                ? await _faceToFaceFast(seg)
+                : await _workers['mic']!.transcribe('', seg.samples, prompt: prompt));
 
         if (heard.text.isEmpty) return; // im lặng hoặc hallucination
 
@@ -732,19 +851,23 @@ class Engine extends ChangeNotifier {
         } else {
           sourceId = 'mic';
           const viPrompt = 'Dưới đây là giọng nói tiếng Việt chuẩn, có dấu đầy đủ và đúng chính tả: xin chào, cảm ơn, tôi, chúng tôi, công việc, dự án, hôm nay, ngày mai.';
-          final result = _fastMic
-              ? await _viFast!.transcribe('vi', seg.samples)
-              : await _workers['mic']!.transcribe('vi', seg.samples, prompt: viPrompt);
+          final online = await _onlineHeard(seg, hint: 'vi');
+          final result = online ??
+              (_fastMic
+                  ? await _viFast!.transcribe('vi', seg.samples)
+                  : await _workers['mic']!.transcribe('vi', seg.samples, prompt: viPrompt));
           original = result.text;
         }
       } else {
         // Chế độ Học / Nghe giảng: Luôn là nguồn Bài giảng tiếng Anh -> dịch sang tiếng Việt
         sourceId = 'sys';
-        original = await _englishText(seg, draftEnd, fallbackWorker: _workers['mic']);
+        final online = await _onlineHeard(seg, hint: 'en');
+        original = online != null ? online.text : await _englishText(seg, draftEnd, fallbackWorker: _workers['mic']);
       }
 
       lastRecognitionSeconds = sw.elapsedMilliseconds / 1000;
       lastLatencyMs = sw.elapsedMilliseconds;
+      debugPrint('[stt] mode=$mode src=$sourceId ${(seg.samples.length / sampleRate).toStringAsFixed(1)}s ${sw.elapsedMilliseconds}ms "$original"');
       if (original.isEmpty) return;
       final src = sources[sourceId]!;
       final text = collapseRepeats(applyGlossary(original, _glossary));
@@ -786,13 +909,23 @@ class Engine extends ChangeNotifier {
   /// One sentence must never stay on "Đang dịch…" for ever: every attempt is time-limited and a failed
   /// one is retried once after a short pause (a brief network hiccup is common on a phone).
   Future<String> _translateWithRetry(String text, String from, String to) async {
-    Future<String> once() =>
-        router.translate(text, from, to, offlineOnly: settings.offlineMode).timeout(const Duration(seconds: 20));
+    final sw = Stopwatch()..start();
+    Future<String> once(int attempt) async {
+      try {
+        final r = await router.translate(text, from, to, offlineOnly: settings.offlineMode).timeout(const Duration(seconds: 16));
+        debugPrint('[translate] ok #$attempt ${sw.elapsedMilliseconds}ms via ${router.lastEngine} (${text.length} chars)');
+        return r;
+      } catch (e) {
+        debugPrint('[translate] FAIL #$attempt ${sw.elapsedMilliseconds}ms $e (online=${network.online.value})');
+        rethrow;
+      }
+    }
+
     try {
-      return await once();
+      return await once(1);
     } catch (_) {
-      await Future<void>.delayed(const Duration(seconds: 2));
-      return once();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      return once(2);
     }
   }
 
@@ -818,12 +951,13 @@ class Engine extends ChangeNotifier {
     }
     _clock.stop();
     state = EngineState.idle;
-    if (lines.isEmpty) return _set('Đã dừng, không có nội dung để lưu');
+    final speech = _speechLines;
+    if (speech.isEmpty) return _set('Đã dừng, không có nội dung để lưu');
     final file = File(_sessionPath!);
-    await file.writeAsString(transcriptText(lines));
+    await file.writeAsString(transcriptText(speech));
     lastSavedPath = file.path;
     _set('Đã lưu bản ghi');
-    unawaited(_finalRefine(List.of(lines), file.path));
+    unawaited(_finalRefine(speech, file.path));
   }
 
   @override

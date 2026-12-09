@@ -133,6 +133,10 @@ class Settings extends ChangeNotifier {
   /// Vietnamese speech through the fast zipformer (~50 ms) instead of Whisper small (~1.5 s).
   bool get fastVietnamese => _getBool('fastVietnamese') ?? true;
 
+  /// Android: recognise speech with Gemini while online (far more accurate than the small on-device model,
+  /// especially Vietnamese). The on-device Whisper stays as the fallback. Needs a Gemini key; ignored on desktop.
+  bool get onlineStt => _getBool('onlineStt') ?? true;
+
   /// Tell apart 2-4 people talking (labels "Người 1", "Người 2"... saved in the transcript).
   bool get detectSpeakers => _getBool('detectSpeakers') ?? true;
 

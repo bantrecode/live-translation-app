@@ -339,7 +339,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                       FilledButton.tonalIcon(
                         icon: const Icon(Icons.cloud_download_outlined, size: 16),
-                        label: const Text('Link tải mô hình & Setup'),
+                        label: const Text('Tải mô hình offline'),
                         onPressed: () => _showModelLinksDialog(context),
                       ),
                       OutlinedButton.icon(
@@ -360,6 +360,16 @@ class _SettingsPageState extends State<SettingsPage> {
             value: s.offlineMode,
             onChanged: (v) => s.set('offlineMode', v),
           ),
+          if (Platform.isAndroid)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Nhận diện giọng nói trực tuyến (Gemini)'),
+              subtitle: Text(s.geminiKey.isEmpty
+                  ? 'Chính xác hơn nhiều, nhất là tiếng Việt. Cần nhập Gemini API key bên dưới. Âm thanh được gửi tới Google khi bật. Mất mạng thì tự dùng mô hình trên máy.'
+                  : 'Chính xác hơn nhiều, nhất là tiếng Việt. Âm thanh được gửi tới Google khi bật. Mất mạng hoặc bật chế độ offline thì tự dùng mô hình trên máy.'),
+              value: s.onlineStt,
+              onChanged: (v) => s.set('onlineStt', v),
+            ),
           const Divider(),
           const Text('Nguồn mô hình AI Local (Tóm tắt & Tinh chỉnh)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
           const SizedBox(height: 6),
@@ -598,104 +608,10 @@ class _SettingsPageState extends State<SettingsPage> {
   void _showModelLinksDialog(BuildContext context) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.download, color: Colors.blue),
-            SizedBox(width: 8),
-            Text('Link tải mô hình Offline'),
-          ],
-        ),
-        content: SizedBox(
-          width: 500,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Ứng dụng hỗ trợ chạy hoàn toàn ngoại tuyến khi mất mạng hoặc không dùng API key. Tải các file dưới đây và thả vào thư mục models/ cạnh file live_translation.exe:',
-                  style: TextStyle(fontSize: 13),
-                ),
-                const SizedBox(height: 14),
-                _modelItem(
-                  '1. Bộ dịch Anh ⇄ Việt (VietAI envit5)',
-                  'Mô hình CTranslate2 int8 (~280 MB), dịch trực tiếp hai chiều.',
-                  'https://huggingface.co/VietAI/envit5-translation',
-                  'models/envit5/ (gồm model.bin, spiece.model, shared_vocabulary.json)',
-                ),
-                const SizedBox(height: 12),
-                _modelItem(
-                  '2. AI Tóm tắt / Tinh chỉnh (Qwen2.5-3B-Instruct)',
-                  'File GGUF định dạng Q4_K_M (~2.1 GB) cho tóm tắt tiếng Việt mượt mà.',
-                  'https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf',
-                  'models/llm/qwen2.5-3b-instruct-q4_k_m.gguf',
-                ),
-                const SizedBox(height: 12),
-                _modelItem(
-                  '3. Engine LLM CPU (llama-server.exe)',
-                  'Tiến trình phụ chạy mô hình GGUF offline (~10 MB).',
-                  'https://github.com/ggml-org/llama.cpp/releases',
-                  'models/llama/llama-server.exe',
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.info_outline, size: 18, color: Colors.amber),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Mẹo: Hoặc bạn có thể dùng Ollama / LM Studio (tùy chọn bên dưới) để tận dụng card đồ họa GPU mà không cần tải thủ công.',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton.icon(
-            icon: const Icon(Icons.folder_open, size: 16),
-            label: const Text('Mở thư mục models'),
-            onPressed: () {
-              Navigator.pop(ctx);
-              _openModelsFolder();
-            },
-          ),
-          FilledButton(
-            child: const Text('Đã hiểu'),
-            onPressed: () => Navigator.pop(ctx),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _modelItem(String title, String desc, String url, String dest) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-        const SizedBox(height: 2),
-        Text(desc, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-        const SizedBox(height: 4),
-        SelectableText(
-          url,
-          style: const TextStyle(fontSize: 11.5, color: Colors.blue, decoration: TextDecoration.underline),
-        ),
-        Text('Thư mục đích: $dest', style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
-      ],
-    );
+      builder: (ctx) => _ModelDownloadDialog(engine: widget.engine, onOpenFolder: _openModelsFolder),
+    ).then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   /// Model list fetched live from Google (models are retired without notice, so no hard-coded names).
@@ -1121,6 +1037,173 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ]),
       ),
+    );
+  }
+}
+
+
+/// Lists the offline models. Each one shows "Đã có" when installed, otherwise a download button, so nobody
+/// has to know where to fetch a file or which folder to drop it in.
+class _ModelDownloadDialog extends StatefulWidget {
+  const _ModelDownloadDialog({required this.engine, required this.onOpenFolder});
+  final Engine engine;
+  final VoidCallback onOpenFolder;
+
+  @override
+  State<_ModelDownloadDialog> createState() => _ModelDownloadDialogState();
+}
+
+class _ModelDownloadDialogState extends State<_ModelDownloadDialog> {
+  final _have = <String, bool>{};
+  String? _busy; // key of the item being downloaded
+  String _status = '';
+  double? _progress;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final r = {
+      'translator': await ModelManager.hasTranslator(),
+      'llm': await ModelManager.hasLlmModel(),
+      'llama': await ModelManager.hasLlamaServer(),
+    };
+    if (!mounted) return;
+    setState(() => _have
+      ..clear()
+      ..addAll(r));
+  }
+
+  Future<void> _download(String key, Future<void> Function(void Function(String, [double?])) job) async {
+    setState(() {
+      _busy = key;
+      _status = 'Đang kết nối...';
+      _progress = null;
+      _error = null;
+    });
+    try {
+      await job((st, [p]) {
+        if (!mounted) return;
+        setState(() {
+          _status = st;
+          _progress = p;
+        });
+      });
+      await widget.engine.init();
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Tải thất bại: $e');
+    } finally {
+      if (mounted) setState(() => _busy = null);
+      await _refresh();
+    }
+  }
+
+  Widget _item(String key, String title, String desc, String dest, Future<void> Function(void Function(String, [double?])) job) {
+    final have = _have[key];
+    final busy = _busy == key;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+        const SizedBox(height: 2),
+        Text(desc, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+        const SizedBox(height: 6),
+        if (have == null)
+          const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
+        else if (busy)
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            LinearProgressIndicator(value: _progress),
+            const SizedBox(height: 4),
+            Text(_status, style: const TextStyle(fontSize: 11.5)),
+          ])
+        else if (have)
+          const Row(children: [
+            Icon(Icons.check_circle, size: 18, color: Colors.green),
+            SizedBox(width: 6),
+            Text('Đã có trên máy', style: TextStyle(fontSize: 12.5, color: Colors.green)),
+          ])
+        else
+          FilledButton.tonalIcon(
+            icon: const Icon(Icons.download, size: 18),
+            label: const Text('Tải về'),
+            onPressed: _busy != null ? null : () => _download(key, job),
+          ),
+        Text('Lưu tại: $dest', style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Row(children: [
+        Icon(Icons.download, color: Colors.blue),
+        SizedBox(width: 8),
+        Text('Tải mô hình Offline'),
+      ]),
+      content: SizedBox(
+        width: 500,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Để chạy hoàn toàn ngoại tuyến (mất mạng hoặc không dùng API key), bấm "Tải về" ở mục nào chưa có. '
+                'Ứng dụng tự tải, giải nén và đặt đúng thư mục.',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 14),
+              _item('translator', '1. Bộ dịch Anh ⇄ Việt (VietAI envit5)', 'Dịch trực tiếp hai chiều, khoảng 280 MB.',
+                  'models/envit5 + models/translator', ModelManager.ensureTranslator),
+              const SizedBox(height: 14),
+              _item('llm', '2. AI Tóm tắt / Tinh chỉnh (Qwen2.5-3B)', 'Tóm tắt tiếng Việt mượt mà, khoảng 2,1 GB (tải lâu hơn).',
+                  'models/llm', ModelManager.ensureLlmModel),
+              const SizedBox(height: 14),
+              _item('llama', '3. Engine chạy AI trên CPU (llama.cpp)', 'Phần chạy mô hình ở mục 2, khoảng 10–30 MB.',
+                  'models/llama', ModelManager.ensureLlamaServer),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(_error!, style: const TextStyle(fontSize: 12, color: Colors.red)),
+              ],
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
+                ),
+                child: const Row(children: [
+                  Icon(Icons.info_outline, size: 18, color: Colors.amber),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Mẹo: có card đồ họa thì có thể dùng Ollama / LM Studio (tùy chọn bên dưới) thay cho mục 2 và 3.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ]),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton.icon(
+          icon: const Icon(Icons.folder_open, size: 16),
+          label: const Text('Mở thư mục models'),
+          onPressed: _busy != null ? null : widget.onOpenFolder,
+        ),
+        FilledButton(
+          onPressed: _busy != null ? null : () => Navigator.pop(context),
+          child: const Text('Đóng'),
+        ),
+      ],
     );
   }
 }

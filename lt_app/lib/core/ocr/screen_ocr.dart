@@ -398,6 +398,10 @@ class ScreenOcrController extends ChangeNotifier {
   ScreenOcrController({
     required this.translator,
     this.onOcrSentence,
+    this.onOcrDetected,
+    this.onOcrTranslated,
+    this.onSessionEnded,
+    this.writeLog = true,
     NativeOcrService? nativeService,
   })  : _native = nativeService ?? NativeOcrService(),
         _deduplicator = OcrDeduplicator(),
@@ -405,6 +409,20 @@ class ScreenOcrController extends ChangeNotifier {
 
   final TextTranslator translator;
   final void Function(String original, String translated)? onOcrSentence;
+
+  /// Fast path: called the moment new text is read from the screen (before it is translated). Returns a
+  /// handle that is passed back to [onOcrTranslated] when the translation is ready, so the original shows
+  /// at once and the translation fills in a fraction of a second later.
+  final Object? Function(String original)? onOcrDetected;
+  final void Function(Object? handle, String translated)? onOcrTranslated;
+
+  /// Called once each time the scan frame goes away, whether it was closed from the app or with the X on
+  /// the frame itself. The owner uses it to finish and save the OCR session.
+  final VoidCallback? onSessionEnded;
+
+  /// Also append every sentence to the controller's own `ocr_*.txt` log. Turn off when the owner keeps the
+  /// OCR session record itself (the app does, in the standard transcript format).
+  final bool writeLog;
   final NativeOcrService _native;
   final OcrDeduplicator _deduplicator;
   final OcrLogWriter _logWriter;
@@ -412,7 +430,9 @@ class ScreenOcrController extends ChangeNotifier {
   Timer? _timer;
   bool _isScanning = false;
   bool _isProcessing = false;
-  Duration _interval = const Duration(milliseconds: 1500);
+  // A scan is a screenshot plus Windows OCR (about 0.1-0.3 s) and only translates text it has not seen, so a
+  // short interval costs little and cuts the average wait for new text from ~0.75 s to ~0.35 s.
+  Duration _interval = const Duration(milliseconds: 700);
 
   bool _targetFrameActive = false;
   bool get isTargetFrameActive => _targetFrameActive;
@@ -436,15 +456,47 @@ class ScreenOcrController extends ChangeNotifier {
     _targetFrameActive = true;
     await _native.showTargetFrame();
     startScanning();
+    _startFrameWatch();
     notifyListeners();
   }
 
   Future<void> hideTargetFrame() async {
     if (!Platform.isWindows) return;
+    final wasActive = _targetFrameActive;
     _targetFrameActive = false;
+    _stopFrameWatch();
     await _native.hideTargetFrame();
     stopScanning();
     notifyListeners();
+    if (wasActive) onSessionEnded?.call();
+  }
+
+  // The frame is a native window with its own X button. Nothing tells us when it is closed there, so while
+  // it is shown we ask twice a second; the app's buttons then follow the real state of the frame.
+  Timer? _frameWatch;
+
+  void _startFrameWatch() {
+    _frameWatch?.cancel();
+    _frameWatch = Timer.periodic(const Duration(milliseconds: 500), (_) async {
+      if (!_targetFrameActive) return;
+      if (!await _native.isTargetFrameVisible()) _frameClosedNatively();
+    });
+  }
+
+  void _stopFrameWatch() {
+    _frameWatch?.cancel();
+    _frameWatch = null;
+  }
+
+  /// The user closed the frame with its X: stop scanning, update every button and finish the OCR record.
+  void _frameClosedNatively() {
+    if (!_targetFrameActive) return;
+    _targetFrameActive = false;
+    _stopFrameWatch();
+    stopScanning();
+    _status = 'Đã đóng khung OCR';
+    notifyListeners();
+    onSessionEnded?.call();
   }
 
   String _ocrLanguage = 'en-US';
@@ -568,8 +620,7 @@ class ScreenOcrController extends ChangeNotifier {
     if (_targetFrameActive) {
       final isNativeVisible = await _native.isTargetFrameVisible();
       if (!isNativeVisible) {
-        _targetFrameActive = false;
-        notifyListeners();
+        _frameClosedNatively();
         return;
       }
 
@@ -641,10 +692,12 @@ class ScreenOcrController extends ChangeNotifier {
 
         _items.add(logItem);
         _status = 'Đã phát hiện văn bản mới, đang dịch...';
+        // show the original right away; the translation follows as soon as it is ready
+        final handle = onOcrDetected?.call(logItem.original);
         notifyListeners();
 
         // Translate asynchronously
-        _translateAndRecord(logItem);
+        _translateAndRecord(logItem, handle);
       } else {
         _status = 'Đang quét (không có chữ mới)...';
         notifyListeners();
@@ -672,31 +725,36 @@ class ScreenOcrController extends ChangeNotifier {
         lower.contains('zoom / teams / youtube');
   }
 
-  Future<void> _translateAndRecord(OcrLogItem item) async {
+  Future<void> _translateAndRecord(OcrLogItem item, [Object? handle]) async {
     try {
       final translated = await translator(item.original, _direction.from, _direction.to);
       item.translated = translated.isNotEmpty ? translated : item.original;
       // Đẩy bản dịch trực tiếp vào luồng chính của Main App để hiển thị và tóm tắt
       onOcrSentence?.call(item.original, item.translated);
+      onOcrTranslated?.call(handle, item.translated);
     } catch (e) {
       item.translated = '[Lỗi dịch: $e]';
+      onOcrTranslated?.call(handle, item.translated);
     } finally {
       item.isTranslating = false;
       _status = 'Đang quét ô chat...';
       notifyListeners();
 
       // Append to file asynchronously
-      await _logWriter.appendLog(
-        timestamp: item.timestamp,
-        original: item.original,
-        translated: item.translated,
-      );
+      if (writeLog) {
+        await _logWriter.appendLog(
+          timestamp: item.timestamp,
+          original: item.original,
+          translated: item.translated,
+        );
+      }
     }
   }
 
   @override
   void dispose() {
     _stopTimer();
+    _stopFrameWatch();
     super.dispose();
   }
 }

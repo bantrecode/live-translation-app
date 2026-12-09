@@ -9,8 +9,8 @@
 ## 1. Hướng dẫn sử dụng trên Windows Desktop
 
 ### 1.1. Cài đặt và khởi chạy
-- **Cách 1 – Bản cài đặt tự động (Khuyên dùng):** Tải `LiveTranslation_Setup_v1.5.1.exe` ở trang Releases trên GitHub rồi chạy, bấm *Next* để cài đặt. App sẽ tạo shortcut trên Desktop và Start Menu.
-- **Cách 2 – Bản Portable (Không cần cài đặt):** Giải nén file `dist/LiveTranslation_v1.5.1_Portable.zip`, mở thư mục và chạy trực tiếp `live_translation.exe`.
+- **Cách 1 – Bản cài đặt tự động (Khuyên dùng):** Tải `LiveTranslation_Setup_v1.6.0.exe` ở trang Releases trên GitHub rồi chạy, bấm *Next* để cài đặt. App sẽ tạo shortcut trên Desktop và Start Menu.
+- **Cách 2 – Bản Portable (Không cần cài đặt):** Giải nén file `dist/LiveTranslation_v1.6.0_Portable.zip`, mở thư mục và chạy trực tiếp `live_translation.exe`.
 - *Lưu ý SmartScreen:* Nếu Windows hiển thị cảnh báo "Windows protected your PC", hãy bấm **More info** → **Run anyway** (do app chưa đăng ký chữ ký số thương mại).
 
 ### 1.2. Ba chế độ hoạt động trên Windows
@@ -37,7 +37,7 @@ Trên thanh chọn chế độ ở đầu trang **Trực tiếp**, bạn có th�
 ## 2. Hướng dẫn sử dụng trên Điện thoại Android
 
 ### 2.1. Cài đặt trên điện thoại
-1. Chép file cài đặt `LiveTranslation_v1.5.1_arm64-v8a.apk` (tải ở trang Releases trên GitHub) vào điện thoại (qua dây cáp USB, Zalo, Google Drive...).
+1. Chép file cài đặt `LiveTranslation_v1.6.0_arm64-v8a.apk` (tải ở trang Releases trên GitHub) vào điện thoại (qua dây cáp USB, Zalo, Google Drive...).
 2. Mở file APK trên điện thoại để cài đặt. Nếu máy hỏi quyền "Cài đặt ứng dụng từ nguồn không xác định", hãy chọn **Cho phép**.
 3. **Cấp quyền Micro:** Ở lần mở đầu tiên, app sẽ hiện hộp thoại xin quyền ghi âm. Vui lòng chọn **"Khi dùng ứng dụng"** hoặc **"Luôn cho phép"**.
 

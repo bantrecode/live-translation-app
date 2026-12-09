@@ -36,14 +36,34 @@ class _RecordsPageState extends State<RecordsPage> {
   final _search = TextEditingController();
   var _hits = <SearchHit>[];
 
+  String? _seenSaved;
+
+  /// On a phone the list and the open record share one screen: opening the newest record automatically would hide the
+  /// list, so there the user always starts from the list and taps a record.
+  bool get _narrow {
+    final v = WidgetsBinding.instance.platformDispatcher.views.first;
+    return v.physicalSize.width / v.devicePixelRatio < 800;
+  }
+
   @override
   void initState() {
     super.initState();
-    _reload(select: widget.engine.lastSavedPath);
+    _seenSaved = widget.engine.lastSavedPath;
+    _reload(select: _narrow ? null : widget.engine.lastSavedPath);
+    widget.engine.addListener(_onEngine);
+  }
+
+  /// A recording finished (or was rewritten after refinement) while this page is open: show it.
+  void _onEngine() {
+    final saved = widget.engine.lastSavedPath;
+    if (saved == _seenSaved) return;
+    _seenSaved = saved;
+    if (mounted) _reload(select: _narrow ? null : saved);
   }
 
   @override
   void dispose() {
+    widget.engine.removeListener(_onEngine);
     _search.dispose();
     super.dispose();
   }
@@ -218,7 +238,7 @@ class _RecordsPageState extends State<RecordsPage> {
     });
     final pick = select != null
         ? files.where((f) => f.path == select).firstOrNull
-        : (_selected != null && files.any((f) => f.path == _selected!.path) ? _selected : files.firstOrNull);
+        : (_selected != null && files.any((f) => f.path == _selected!.path) ? _selected : (_narrow ? null : files.firstOrNull));
     if (pick != null) {
       await _open(pick);
     } else if (mounted) {
@@ -589,9 +609,10 @@ class _RecordsPageState extends State<RecordsPage> {
   String _title(File f) {
     final raw = f.uri.pathSegments.last;
     final name = raw.endsWith('.txt') ? raw.substring(0, raw.length - 4) : raw;
-    final m = RegExp(r'^meeting_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})$').firstMatch(name);
+    final m = RegExp(r'^(meeting|ocr)_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})$').firstMatch(name);
     if (m != null) {
-      return '${m[3]}/${m[2]}/${m[1]}  ${m[4]}:${m[5]}';
+      final when = '${m[4]}/${m[3]}/${m[2]}  ${m[5]}:${m[6]}';
+      return m[1] == 'ocr' ? 'Quét màn hình (OCR)  $when' : when;
     }
     return name;
   }
@@ -669,14 +690,16 @@ class _RecordsPageState extends State<RecordsPage> {
                 ),
                 subtitle: Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Row(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         _dateTimeSubtitle(f),
                         style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                       ),
                       if (_summaryFile(f).existsSync()) ...[
-                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                           decoration: BoxDecoration(
@@ -735,7 +758,12 @@ class _RecordsPageState extends State<RecordsPage> {
       );
       final isMobile = c.maxWidth < 800;
       final detail = _selected == null ? const SizedBox() : _detail(context, isMobile: isMobile);
-      if (isMobile) return _selected == null ? list : detail;
+      if (isMobile) {
+        // the phone's back button goes from an open record back to the list instead of closing the app
+        return _selected == null
+            ? list
+            : PopScope(canPop: false, onPopInvokedWithResult: (_, _) => setState(() => _selected = null), child: detail);
+      }
       return Row(children: [SizedBox(width: 320, child: list), const VerticalDivider(width: 1), Expanded(child: detail)]);
     });
   }

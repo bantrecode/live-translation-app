@@ -1,11 +1,20 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'dart:io';
+
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 /// One shared client for every request: the HTTPS connection (TLS handshake included) is reused,
 /// which removes roughly 150-400 ms from every sentence compared with opening a new socket each time.
-final http.Client _client = http.Client();
+/// Idle sockets are dropped after 3 s: mobile networks silently kill idle connections, and reusing such a
+/// dead socket makes the next request hang until its timeout.
+http.Client _client = _newClient();
+
+http.Client _newClient() => IOClient(HttpClient()
+  ..idleTimeout = const Duration(seconds: 3)
+  ..connectionTimeout = const Duration(seconds: 4));
 
 const _headers = {
   'User-Agent':
@@ -47,7 +56,11 @@ Future<String> translate(String text, String from, String to) {
   return _inflight[key] ??= _fetch(clean, from, to).then((r) {
     _cache.put(key, r);
     return r;
-  }).whenComplete(() => _inflight.remove(key));
+  }).whenComplete(() {
+    // braces matter: `=> _inflight.remove(key)` would return that very future, and whenComplete would then wait
+    // for itself for ever, so no first translation of a text would ever complete (only its cached retry did)
+    _inflight.remove(key);
+  });
 }
 
 Future<String> _fetch(String text, String from, String to) async {
@@ -58,11 +71,25 @@ Future<String> _fetch(String text, String from, String to) async {
     'dt': 't',
     'q': text,
   });
-  var res = await _client.get(uri, headers: _headers).timeout(const Duration(seconds: 4));
-  if (res.statusCode == 429 || res.statusCode >= 500) {
-    await Future<void>.delayed(const Duration(milliseconds: 250));
-    res = await _client.get(uri, headers: _headers).timeout(const Duration(seconds: 4));
+  // A hung/dead connection is abandoned after 3 s and the request is repeated on a brand-new socket.
+  http.Response? res;
+  Object? lastError;
+  for (var attempt = 0; attempt < 3 && res == null; attempt++) {
+    try {
+      final r = await _client.get(uri, headers: _headers).timeout(Duration(seconds: attempt == 0 ? 3 : 5));
+      if (r.statusCode == 429 || r.statusCode >= 500) {
+        lastError = Exception('Google Translate HTTP ${r.statusCode}');
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      } else {
+        res = r;
+      }
+    } catch (e) {
+      lastError = e;
+      _client.close();
+      _client = _newClient(); // drop every pooled socket, they may all be dead
+    }
   }
+  if (res == null) throw lastError ?? Exception('Google Translate không phản hồi');
   if (res.statusCode != 200) throw Exception('Google Translate HTTP ${res.statusCode}');
   final parts = jsonDecode(utf8.decode(res.bodyBytes))[0] as List;
   return parts.map((p) => p[0] as String? ?? '').join();
